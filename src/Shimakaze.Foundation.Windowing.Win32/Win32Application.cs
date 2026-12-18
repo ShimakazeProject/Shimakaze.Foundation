@@ -6,6 +6,8 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
 
+using Microsoft.Win32;
+
 using Shimakaze.Foundation.Windowing.Threading;
 
 using Windows.Win32;
@@ -30,6 +32,10 @@ public sealed class Win32Application(Dispatcher? dispatcher = null) : Applicatio
     private readonly Win32Clipboard _clipboard = new();
     private readonly Win32FileDialog _fileDialog = new();
     private readonly Win32MessageBox _messageBox = new();
+    private SystemTheme _lastTheme = ReadSystemTheme();
+
+    /// <inheritdoc />
+    public override SystemTheme SystemTheme => ReadSystemTheme();
 
     /// <inheritdoc />
     public override IClipboard? Clipboard => _clipboard;
@@ -112,6 +118,36 @@ public sealed class Win32Application(Dispatcher? dispatcher = null) : Applicatio
 
         base.Dispose(disposing);
     }
+
+    /// <summary>
+    /// 检查系统主题是否发生变化并触发 <see cref="Application.SystemThemeChanged"/> 事件。
+    /// </summary>
+    internal void NotifyThemeChanged()
+    {
+        SystemTheme current = ReadSystemTheme();
+        if (current == _lastTheme)
+            return;
+
+        _lastTheme = current;
+        OnSystemThemeChanged(new(current));
+    }
+
+    /// <summary>
+    /// 从 Windows 注册表读取当前系统应用主题。
+    /// </summary>
+    /// <returns>
+    /// 当前系统主题枚举值。
+    /// </returns>
+    private static SystemTheme ReadSystemTheme()
+        => Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "AppsUseLightTheme",
+            null) switch
+        {
+            0 => SystemTheme.Dark,
+            1 => SystemTheme.Light,
+            _ => SystemTheme.Unknown
+        };
 
     /// <summary>
     /// 枚举显示器的原生回调函数。

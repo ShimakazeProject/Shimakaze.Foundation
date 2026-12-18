@@ -508,6 +508,15 @@ public sealed unsafe partial class Win32Window : Window
                 }
                 return default;
 
+            case PInvoke.WM_SETTINGCHANGE:
+                if (lParam.Value is not 0 && Marshal.PtrToStringUni(lParam.Value) == "ImmersiveColorSet")
+                {
+                    ApplySystemTheme();
+                    if (Application.Current is Win32Application app)
+                        app.NotifyThemeChanged();
+                }
+                return default;
+
             case PInvoke.WM_DROPFILES:
                 HandleDropFiles(wParam);
                 return default;
