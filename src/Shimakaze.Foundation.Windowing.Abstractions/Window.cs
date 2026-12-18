@@ -1,0 +1,317 @@
+using System;
+using System.ComponentModel;
+using System.Drawing;
+
+using Shimakaze.Foundation.Windowing.Input;
+
+namespace Shimakaze.Foundation.Windowing;
+
+/// <summary>
+/// 表示平台无关的窗口抽象基类。
+/// </summary>
+public abstract class Window : IDisposable
+{
+    /// <summary>
+    /// 获取底层平台相关的原生窗口句柄（如 Win32 <c>HWND</c>、macOS <c>NSWindow</c>、X11 <c>Window</c>、Wayland <c>wl_surface</c>）。
+    /// </summary>
+    public abstract nint Handle { get; }
+
+    /// <summary>
+    /// 获取或设置窗口标题。
+    /// </summary>
+    public abstract string Title { get; set; }
+
+    /// <summary>
+    /// 获取或设置窗口左上角的位置（以像素为单位）。
+    /// </summary>
+    public abstract Point Location { get; set; }
+
+    /// <summary>
+    /// 获取或设置窗口的尺寸（以像素为单位）。
+    /// </summary>
+    public abstract Size Size { get; set; }
+
+    /// <summary>
+    /// 获取一个值，该值指示窗口当前是否可见。
+    /// </summary>
+    public abstract bool IsVisible { get; }
+
+    /// <summary>
+    /// 获取一个值，该值指示窗口当前是否拥有输入焦点。
+    /// </summary>
+    public virtual bool IsFocused => false;
+
+    /// <summary>
+    /// 获取当前窗口的 DPI 缩放比例（1.0 表示 100%）。
+    /// </summary>
+    public virtual float ScaleFactor => 1.0f;
+
+    /// <summary>
+    /// 获取或设置窗口的鼠标光标样式。
+    /// </summary>
+    public virtual CursorType Cursor { get; set; } = CursorType.Arrow;
+
+    /// <summary>
+    /// 获取或设置窗口的当前显示状态（常规、最小化或最大化）。
+    /// </summary>
+    public abstract WindowState WindowState { get; set; }
+
+    /// <summary>
+    /// 获取或设置窗口的输入采集模式（标准模式或原始输入模式）。
+    /// </summary>
+    public virtual InputMode InputMode { get; set; } = InputMode.Standard;
+
+    /// <summary>
+    /// 在窗口位置发生更改时发生。
+    /// </summary>
+    public event EventHandler<WindowLocationChangedEventArgs>? LocationChanged;
+
+    /// <summary>
+    /// 在窗口尺寸发生更改时发生。
+    /// </summary>
+    public event EventHandler<WindowSizeChangedEventArgs>? SizeChanged;
+
+    /// <summary>
+    /// 在窗口状态（常规、最小化、最大化）发生更改时发生。
+    /// </summary>
+    public event EventHandler<WindowStateChangedEventArgs>? StateChanged;
+
+    /// <summary>
+    /// 在窗口 DPI 缩放比例发生更改时发生。
+    /// </summary>
+    public event EventHandler<DpiChangedEventArgs>? DpiChanged;
+
+    /// <summary>
+    /// 在窗口获得输入焦点时发生。
+    /// </summary>
+    public event EventHandler? GotFocus;
+
+    /// <summary>
+    /// 在窗口失去输入焦点时发生。
+    /// </summary>
+    public event EventHandler? LostFocus;
+
+    /// <summary>
+    /// 在鼠标指针进入窗口客户区时发生。
+    /// </summary>
+    public event EventHandler? MouseEnter;
+
+    /// <summary>
+    /// 在鼠标指针离开窗口客户区时发生。
+    /// </summary>
+    public event EventHandler? MouseLeave;
+
+    /// <summary>
+    /// 在窗口接收到文本字符或 IME 输入法提交的文本时发生。
+    /// </summary>
+    public event EventHandler<TextInputEventArgs>? TextInput;
+
+    /// <summary>
+    /// 在窗口即将关闭时发生。可通过设置 <see cref="CancelEventArgs.Cancel"/> 取消关闭操作。
+    /// </summary>
+    public event CancelEventHandler? Closing;
+
+    /// <summary>
+    /// 在窗口关闭后发生。
+    /// </summary>
+    public event EventHandler? Closed;
+
+    /// <summary>
+    /// 在窗口拥有焦点时按下键盘按键时发生。
+    /// </summary>
+    public event EventHandler<KeyEventArgs>? KeyDown;
+
+    /// <summary>
+    /// 在窗口拥有焦点时释放键盘按键时发生。
+    /// </summary>
+    public event EventHandler<KeyEventArgs>? KeyUp;
+
+    /// <summary>
+    /// 在窗口客户区内按下鼠标按键时发生。
+    /// </summary>
+    public event EventHandler<MouseButtonEventArgs>? MouseDown;
+
+    /// <summary>
+    /// 在窗口客户区内释放鼠标按键时发生。
+    /// </summary>
+    public event EventHandler<MouseButtonEventArgs>? MouseUp;
+
+    /// <summary>
+    /// 在窗口客户区内移动鼠标时发生。
+    /// </summary>
+    public event EventHandler<MouseMoveEventArgs>? MouseMove;
+
+    /// <summary>
+    /// 在窗口客户区内滚动鼠标滚轮时发生。
+    /// </summary>
+    public event EventHandler<MouseWheelEventArgs>? MouseWheel;
+
+    /// <summary>
+    /// 显示窗口。
+    /// </summary>
+    public abstract void Show();
+
+    /// <summary>
+    /// 隐藏窗口。
+    /// </summary>
+    public abstract void Hide();
+
+    /// <summary>
+    /// 最小化窗口。
+    /// </summary>
+    public abstract void Minimize();
+
+    /// <summary>
+    /// 最大化窗口。
+    /// </summary>
+    public abstract void Maximize();
+
+    /// <summary>
+    /// 将窗口还原为常规大小和位置。
+    /// </summary>
+    public abstract void Restore();
+
+    /// <summary>
+    /// 关闭窗口。
+    /// </summary>
+    public abstract void Close();
+
+    /// <summary>
+    /// 捕获鼠标输入，使鼠标移出窗口客户区时仍能接收鼠标事件。
+    /// </summary>
+    public virtual void CaptureMouse()
+    {
+    }
+
+    /// <summary>
+    /// 释放鼠标输入捕获。
+    /// </summary>
+    public virtual void ReleaseMouseCapture()
+    {
+    }
+
+    /// <summary>
+    /// 设置输入法（IME）候选框的参考位置（相对于窗口客户区）。
+    /// </summary>
+    /// <param name="position">参考位置（以像素为单位）。</param>
+    public virtual void SetImePosition(Point position)
+    {
+    }
+
+    /// <summary>
+    /// 引发 <see cref="LocationChanged"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="WindowLocationChangedEventArgs"/>。</param>
+    protected virtual void OnLocationChanged(WindowLocationChangedEventArgs e) => LocationChanged?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="SizeChanged"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="WindowSizeChangedEventArgs"/>。</param>
+    protected virtual void OnSizeChanged(WindowSizeChangedEventArgs e) => SizeChanged?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="StateChanged"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="WindowStateChangedEventArgs"/>。</param>
+    protected virtual void OnStateChanged(WindowStateChangedEventArgs e) => StateChanged?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="Closing"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="CancelEventArgs"/>。</param>
+    protected virtual void OnClosing(CancelEventArgs e) => Closing?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="Closed"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="EventArgs"/>。</param>
+    protected virtual void OnClosed(EventArgs e) => Closed?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="KeyDown"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="KeyEventArgs"/>。</param>
+    protected virtual void OnKeyDown(KeyEventArgs e) => KeyDown?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="KeyUp"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="KeyEventArgs"/>。</param>
+    protected virtual void OnKeyUp(KeyEventArgs e) => KeyUp?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="MouseDown"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="MouseButtonEventArgs"/>。</param>
+    protected virtual void OnMouseDown(MouseButtonEventArgs e) => MouseDown?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="MouseUp"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="MouseButtonEventArgs"/>。</param>
+    protected virtual void OnMouseUp(MouseButtonEventArgs e) => MouseUp?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="MouseMove"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="MouseMoveEventArgs"/>。</param>
+    protected virtual void OnMouseMove(MouseMoveEventArgs e) => MouseMove?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="MouseWheel"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="MouseWheelEventArgs"/>。</param>
+    protected virtual void OnMouseWheel(MouseWheelEventArgs e) => MouseWheel?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="DpiChanged"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="DpiChangedEventArgs"/>。</param>
+    protected virtual void OnDpiChanged(DpiChangedEventArgs e) => DpiChanged?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="GotFocus"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="EventArgs"/>。</param>
+    protected virtual void OnGotFocus(EventArgs e) => GotFocus?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="LostFocus"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="EventArgs"/>。</param>
+    protected virtual void OnLostFocus(EventArgs e) => LostFocus?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="MouseEnter"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="EventArgs"/>。</param>
+    protected virtual void OnMouseEnter(EventArgs e) => MouseEnter?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="MouseLeave"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="EventArgs"/>。</param>
+    protected virtual void OnMouseLeave(EventArgs e) => MouseLeave?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="TextInput"/> 事件。
+    /// </summary>
+    /// <param name="e">包含事件数据的 <see cref="TextInputEventArgs"/>。</param>
+    protected virtual void OnTextInput(TextInputEventArgs e) => TextInput?.Invoke(this, e);
+
+    /// <summary>
+    /// 释放窗口占用的资源。
+    /// </summary>
+    /// <param name="disposing">若为 <see langword="true"/>，则释放托管资源与非托管资源；若为 <see langword="false"/>，则仅释放非托管资源。</param>
+    protected virtual void Dispose(bool disposing)
+    {
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+}

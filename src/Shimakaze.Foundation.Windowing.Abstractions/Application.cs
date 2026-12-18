@@ -1,0 +1,74 @@
+using System;
+using System.Threading;
+
+using Shimakaze.Foundation.Windowing.Threading;
+
+namespace Shimakaze.Foundation.Windowing;
+
+/// <summary>
+/// 表示窗口应用程序的抽象基类。在整个应用程序生命周期中仅存在唯一实例。
+/// </summary>
+public abstract class Application : IDisposable
+{
+    private static Application? s_current;
+
+    /// <summary>
+    /// 获取当前应用程序域中唯一的 <see cref="Application"/> 实例。
+    /// </summary>
+    /// <exception cref="InvalidOperationException">当 <see cref="Application"/> 尚未初始化时抛出。</exception>
+    public static Application Current => s_current ?? throw new InvalidOperationException("Application 尚未初始化。");
+
+    /// <summary>
+    /// 获取与当前应用程序关联的 UI 线程调度器。
+    /// </summary>
+    public Dispatcher Dispatcher { get; }
+
+    /// <summary>
+    /// 获取或设置应用程序的主窗口。
+    /// </summary>
+    public virtual Window? MainWindow { get; set; }
+
+    /// <summary>
+    /// 初始化 <see cref="Application"/> 类的新实例，并将其注册为全局唯一实例。
+    /// </summary>
+    /// <param name="dispatcher">可选的调度器实例；为 <see langword="null"/> 时将创建新的 <see cref="Threading.Dispatcher"/>。</param>
+    /// <exception cref="InvalidOperationException">当已存在另一个 <see cref="Application"/> 实例时抛出。</exception>
+    protected Application(Dispatcher? dispatcher = null)
+    {
+        if (Interlocked.CompareExchange(ref s_current, this, null) is not null)
+        {
+            throw new InvalidOperationException("Application 是全局单例，不能创建多个实例。");
+        }
+
+        Dispatcher = dispatcher ?? new Dispatcher();
+    }
+
+    /// <summary>
+    /// 启动应用程序主循环并开始处理消息与窗口事件。
+    /// </summary>
+    public abstract void Run();
+
+    /// <summary>
+    /// 请求关闭应用程序并退出主循环。
+    /// </summary>
+    public abstract void Shutdown();
+
+    /// <summary>
+    /// 释放应用程序占用的资源。
+    /// </summary>
+    /// <param name="disposing">若为 <see langword="true"/>，则释放托管资源与非托管资源；若为 <see langword="false"/>，则仅释放非托管资源。</param>
+    protected virtual void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            Interlocked.CompareExchange(ref s_current, null, this);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+}
