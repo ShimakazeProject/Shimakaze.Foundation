@@ -43,6 +43,14 @@ public sealed unsafe partial class CocoaWindow
             ObjC.AddMethod(cls, "scrollWheel:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&OnScrollWheelNative, "v@:@");
             ObjC.AddMethod(cls, "draggingEntered:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, nuint>)&OnDraggingEnteredNative, "Q@:@");
             ObjC.AddMethod(cls, "performDragOperation:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, bool>)&OnPerformDragOperationNative, "B@:@");
+            ObjC.AddMethod(cls, "setMarkedText:selectedRange:replacementRange:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, NSRange, NSRange, void>)&OnSetMarkedTextNative, "v@:@{_NSRange=QQ}{_NSRange=QQ}");
+            ObjC.AddMethod(cls, "unmarkText", (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnUnmarkTextNative, "v@:");
+            ObjC.AddMethod(cls, "insertText:replacementRange:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, NSRange, void>)&OnInsertTextNative, "v@:@{_NSRange=QQ}");
+            ObjC.AddMethod(cls, "hasMarkedText", (nint)(delegate* unmanaged[Cdecl]<nint, nint, bool>)&OnHasMarkedTextNative, "B@:");
+            ObjC.AddMethod(cls, "markedRange", (nint)(delegate* unmanaged[Cdecl]<nint, nint, NSRange>)&OnMarkedRangeNative, "{_NSRange=QQ}@:");
+            ObjC.AddMethod(cls, "selectedRange", (nint)(delegate* unmanaged[Cdecl]<nint, nint, NSRange>)&OnSelectedRangeNative, "{_NSRange=QQ}@:");
+            ObjC.AddMethod(cls, "firstRectForCharacterRange:actualRange:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, NSRange, nint, CGRect>)&OnFirstRectForCharacterRangeNative, "{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^v");
+            ObjC.AddMethod(cls, "validAttributesForMarkedText", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint>)&OnValidAttributesForMarkedTextNative, "@@:");
             ObjC.RegisterClassPair(cls);
             s_windowClass = cls;
             return cls;
@@ -154,4 +162,97 @@ public sealed unsafe partial class CocoaWindow
         window.OnFileDrop(new(files, location));
         return true;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly struct NSRange(nuint location, nuint length)
+    {
+        public readonly nuint Location = location;
+        public readonly nuint Length = length;
+    }
+
+    private static string ExtractNSString(nint str)
+    {
+        if (str is 0)
+            return string.Empty;
+
+        nint stringSel = ObjC.RegisterSelector("string");
+        nint nsString = ObjC.Call(str, "respondsToSelector:", stringSel) is not 0
+            ? ObjC.Call(str, "string")
+            : str;
+
+        return NSStringMarshaller.ConvertToManaged(nsString) ?? string.Empty;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnSetMarkedTextNative(nint self, nint op, nint str, NSRange selectedRange, NSRange replacementRange)
+    {
+        if (!Windows.TryGetValue(self, out var window))
+            return;
+
+        string text = ExtractNSString(str);
+        if (!window._hasMarkedText)
+        {
+            window._hasMarkedText = true;
+            window.OnImeCompositionStart();
+        }
+
+        window._markedText = text;
+        window.OnImeCompositionUpdate(new(text, (int)selectedRange.Location));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnUnmarkTextNative(nint self, nint op)
+    {
+        if (!Windows.TryGetValue(self, out var window)
+            || !window._hasMarkedText)
+        {
+            return;
+        }
+
+        window._hasMarkedText = false;
+        window._markedText = string.Empty;
+        window.OnImeCompositionEnd();
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnInsertTextNative(nint self, nint op, nint str, NSRange replacementRange)
+    {
+        if (!Windows.TryGetValue(self, out var window))
+            return;
+
+        if (window._hasMarkedText)
+        {
+            window._hasMarkedText = false;
+            window._markedText = string.Empty;
+            window.OnImeCompositionEnd();
+        }
+
+        string text = ExtractNSString(str);
+        if (text.Length > 0)
+            window.OnTextInput(new(text));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static bool OnHasMarkedTextNative(nint self, nint op)
+        => Windows.TryGetValue(self, out var window) && window._hasMarkedText;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static NSRange OnMarkedRangeNative(nint self, nint op)
+        => Windows.TryGetValue(self, out var window) && window._hasMarkedText
+            ? new(0, (nuint)window._markedText.Length)
+            : new(nuint.MaxValue, 0);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static NSRange OnSelectedRangeNative(nint self, nint op)
+        => new(nuint.MaxValue, 0);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static CGRect OnFirstRectForCharacterRangeNative(nint self, nint op, NSRange range, nint actualRange)
+        => Windows.TryGetValue(self, out var window)
+            ? new(window._imePosition.X, window._imePosition.Y, 0, 0)
+            : default;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint OnValidAttributesForMarkedTextNative(nint self, nint op)
+        => ObjC.Call(ObjC.GetClass("NSArray"), "array");
 }
