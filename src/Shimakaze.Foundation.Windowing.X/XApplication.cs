@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
 
@@ -68,6 +71,68 @@ public sealed class XApplication : Application
             if (!worked)
                 Thread.Sleep(1);
         }
+    }
+
+    /// <inheritdoc />
+    public override unsafe IReadOnlyList<MonitorInfo> GetMonitors()
+    {
+        if (Display is 0)
+            return [];
+
+        List<MonitorInfo> monitors = [];
+        nuint root = X11.XDefaultRootWindow(Display);
+        X11.XRRMonitorInfo* xMonitors = X11.XRRGetMonitors(Display, root, true, out int count);
+        if (xMonitors is not null)
+        {
+            try
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    X11.XRRMonitorInfo info = xMonitors[i];
+                    string name = string.Empty;
+                    if (info.Name is not 0)
+                    {
+                        nint namePtr = X11.XGetAtomName(Display, info.Name);
+                        if (namePtr is not 0)
+                        {
+                            name = Marshal.PtrToStringAnsi(namePtr) ?? string.Empty;
+                            _ = X11.XFree(namePtr);
+                        }
+                    }
+
+                    Rectangle bounds = new(info.X, info.Y, info.Width, info.Height);
+                    monitors.Add(new MonitorInfo
+                    {
+                        Handle = (nint)info.Name,
+                        Name = name,
+                        Bounds = bounds,
+                        WorkingArea = bounds,
+                        IsPrimary = info.Primary is not 0
+                    });
+                }
+            }
+            finally
+            {
+                X11.XRRFreeMonitors(xMonitors);
+            }
+
+            if (monitors.Count is not 0)
+                return monitors;
+        }
+
+        int screen = X11.XDefaultScreen(Display);
+        int width = X11.XDisplayWidth(Display, screen);
+        int height = X11.XDisplayHeight(Display, screen);
+        Rectangle screenBounds = new(0, 0, width, height);
+        monitors.Add(new MonitorInfo
+        {
+            Handle = (nint)root,
+            Name = $"Screen {screen}",
+            Bounds = screenBounds,
+            WorkingArea = screenBounds,
+            IsPrimary = true
+        });
+        return monitors;
     }
 
     /// <inheritdoc />

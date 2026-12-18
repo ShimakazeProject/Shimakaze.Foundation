@@ -5,6 +5,7 @@ namespace Shimakaze.Foundation.Windowing.X.Native;
 internal static unsafe partial class X11
 {
     private const string X11Lib = "X11";
+    private const string XrandrLib = "Xrandr";
 
     public const int KeyPress = 2;
     public const int KeyRelease = 3;
@@ -313,4 +314,39 @@ internal static unsafe partial class X11
     [LibraryImport(X11Lib)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool XCheckTypedWindowEvent(nint display, nuint w, int event_type, out XEvent event_return);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct XRRMonitorInfo
+    {
+        public nuint Name;
+        public int Primary;
+        public int Automatic;
+        public int NOutput;
+        public int X;
+        public int Y;
+        public int Width;
+        public int Height;
+        public int MWidth;
+        public int MHeight;
+        public nuint* Outputs;
+    }
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XDisplayWidth(nint display, int screen_number);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XDisplayHeight(nint display, int screen_number);
+
+    [LibraryImport(X11Lib)]
+    internal static partial nint XGetAtomName(nint display, nuint atom);
+
+    [LibraryImport(XrandrLib)]
+    internal static partial XRRMonitorInfo* XRRGetMonitors(
+        nint dpy,
+        nuint window,
+        [MarshalAs(UnmanagedType.Bool)] bool get_active,
+        out int nmonitors);
+
+    [LibraryImport(XrandrLib)]
+    internal static partial void XRRFreeMonitors(XRRMonitorInfo* monitors);
 }
