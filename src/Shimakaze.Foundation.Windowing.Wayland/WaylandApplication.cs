@@ -1,0 +1,337 @@
+using System;
+using System.Collections.Concurrent;
+using System.Drawing;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Threading;
+
+using Shimakaze.Foundation.Windowing.Input;
+using Shimakaze.Foundation.Windowing.Threading;
+using Shimakaze.Foundation.Windowing.Wayland.Native;
+
+namespace Shimakaze.Foundation.Windowing.Wayland;
+
+/// <summary>
+/// 表示基于 Wayland (libwayland-client) 的 <see cref="Application"/> 实现。
+/// </summary>
+[SupportedOSPlatform("linux")]
+public sealed unsafe class WaylandApplication : Application
+{
+    private readonly CancellationTokenSource _cancellationTokenSource = new();
+    private readonly GCHandle _selfHandle;
+    private readonly nint* _registryListener;
+    private readonly nint* _xdgWmBaseListener;
+    private readonly nint* _seatListener;
+    private readonly nint* _pointerListener;
+    private readonly nint* _keyboardListener;
+
+    internal readonly ConcurrentDictionary<nint, WaylandWindow> Windows = new();
+    internal nint Display { get; private set; }
+    internal nint Registry { get; private set; }
+    internal nint Compositor { get; private set; }
+    internal nint XdgWmBase { get; private set; }
+    internal nint Seat { get; private set; }
+    internal nint Pointer { get; private set; }
+    internal nint Keyboard { get; private set; }
+
+    private WaylandWindow? _pointerWindow;
+    private WaylandWindow? _keyboardWindow;
+    private Point _pointerPosition;
+    private KeyModifiers _modifiers;
+
+    /// <summary>
+    /// 初始化 <see cref="WaylandApplication"/> 类的新实例并连接到默认 Wayland 合成器。
+    /// </summary>
+    /// <param name="dispatcher">可选的调度器实例。</param>
+    /// <exception cref="InvalidOperationException">当无法连接到 Wayland 合成器时抛出。</exception>
+    public WaylandApplication(Dispatcher? dispatcher = null)
+        : base(dispatcher)
+    {
+        Display = WaylandClient.wl_display_connect(null);
+        if (Display is 0)
+            throw new InvalidOperationException("无法连接到 Wayland 合成器。");
+
+        _selfHandle = GCHandle.Alloc(this);
+        Registry = WaylandClient.wl_proxy_marshal_flags(
+            Display,
+            1,
+            WaylandInterfaces.WlRegistry,
+            WaylandClient.wl_proxy_get_version(Display),
+            0);
+
+        _registryListener = (nint*)NativeMemory.AllocZeroed((nuint)(2 * sizeof(nint)));
+        _registryListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, byte*, uint, void>)&OnRegistryGlobal;
+        _registryListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, void>)&OnRegistryGlobalRemove;
+        _ = WaylandClient.wl_proxy_add_listener(Registry, _registryListener, GCHandle.ToIntPtr(_selfHandle));
+
+        _xdgWmBaseListener = (nint*)NativeMemory.AllocZeroed((nuint)sizeof(nint));
+        _xdgWmBaseListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, void>)&OnXdgWmBasePing;
+
+        _seatListener = (nint*)NativeMemory.AllocZeroed((nuint)(2 * sizeof(nint)));
+        _seatListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, void>)&OnSeatCapabilities;
+        _seatListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte*, void>)&OnSeatName;
+
+        _pointerListener = (nint*)NativeMemory.AllocZeroed((nuint)(5 * sizeof(nint)));
+        _pointerListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, nint, int, int, void>)&OnPointerEnter;
+        _pointerListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, nint, void>)&OnPointerLeave;
+        _pointerListener[2] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, int, int, void>)&OnPointerMotion;
+        _pointerListener[3] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, uint, uint, void>)&OnPointerButton;
+        _pointerListener[4] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, int, void>)&OnPointerAxis;
+
+        _keyboardListener = (nint*)NativeMemory.AllocZeroed((nuint)(5 * sizeof(nint)));
+        _keyboardListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, int, uint, void>)&OnKeyboardKeymap;
+        _keyboardListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, nint, nint, void>)&OnKeyboardEnter;
+        _keyboardListener[2] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, nint, void>)&OnKeyboardLeave;
+        _keyboardListener[3] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, uint, uint, void>)&OnKeyboardKey;
+        _keyboardListener[4] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, uint, uint, uint, void>)&OnKeyboardModifiers;
+
+        _ = WaylandClient.wl_display_roundtrip(Display);
+    }
+
+    /// <inheritdoc />
+    public override void Run()
+    {
+        while (!_cancellationTokenSource.IsCancellationRequested)
+        {
+            bool worked = false;
+
+            if (Dispatcher.Dequeue(out var task))
+            {
+                worked = true;
+                if (!task.CancellationToken.IsCancellationRequested)
+                    task.Invoke();
+            }
+
+            if (Display is not 0 && WaylandClient.wl_display_dispatch_pending(Display) > 0)
+                worked = true;
+
+            if (Display is not 0)
+                _ = WaylandClient.wl_display_flush(Display);
+
+            if (!worked)
+                Thread.Sleep(1);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void Shutdown()
+        => _cancellationTokenSource.Cancel();
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _cancellationTokenSource.Dispose();
+
+        if (XdgWmBase is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(XdgWmBase);
+            XdgWmBase = 0;
+        }
+
+        if (Compositor is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(Compositor);
+            Compositor = 0;
+        }
+
+        if (Registry is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(Registry);
+            Registry = 0;
+        }
+
+        if (Display is not 0)
+        {
+            WaylandClient.wl_display_disconnect(Display);
+            Display = 0;
+        }
+
+        NativeMemory.Free(_registryListener);
+        NativeMemory.Free(_xdgWmBaseListener);
+        NativeMemory.Free(_seatListener);
+        NativeMemory.Free(_pointerListener);
+        NativeMemory.Free(_keyboardListener);
+
+        if (_selfHandle.IsAllocated)
+            _selfHandle.Free();
+
+        base.Dispose(disposing);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnRegistryGlobal(nint data, nint registry, uint name, byte* @interface, uint version)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        string? ifaceName = Marshal.PtrToStringUTF8((nint)@interface);
+        if (ifaceName is "wl_compositor")
+        {
+            app.Compositor = WaylandClient.wl_proxy_marshal_flags(
+                registry,
+                0,
+                WaylandInterfaces.WlCompositor,
+                Math.Min(version, 4u),
+                0,
+                name,
+                "wl_compositor",
+                Math.Min(version, 4u),
+                0);
+        }
+        else if (ifaceName is "xdg_wm_base")
+        {
+            app.XdgWmBase = WaylandClient.wl_proxy_marshal_flags(
+                registry,
+                0,
+                WaylandInterfaces.XdgWmBase,
+                Math.Min(version, 2u),
+                0,
+                name,
+                "xdg_wm_base",
+                Math.Min(version, 2u),
+                0);
+            _ = WaylandClient.wl_proxy_add_listener(app.XdgWmBase, app._xdgWmBaseListener, data);
+        }
+        else if (ifaceName is "wl_seat")
+        {
+            app.Seat = WaylandClient.wl_proxy_marshal_flags(
+                registry,
+                0,
+                WaylandInterfaces.WlSeat,
+                Math.Min(version, 5u),
+                0,
+                name,
+                "wl_seat",
+                Math.Min(version, 5u),
+                0);
+            _ = WaylandClient.wl_proxy_add_listener(app.Seat, app._seatListener, data);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnRegistryGlobalRemove(nint data, nint registry, uint name)
+    {
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnXdgWmBasePing(nint data, nint xdgWmBase, uint serial)
+        => _ = WaylandClient.wl_proxy_marshal_flags(xdgWmBase, 3, null, WaylandClient.wl_proxy_get_version(xdgWmBase), 0, serial);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnSeatCapabilities(nint data, nint seat, uint capabilities)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        if ((capabilities & 1u) is not 0 && app.Pointer is 0)
+        {
+            app.Pointer = WaylandClient.wl_proxy_marshal_flags(seat, 0, WaylandInterfaces.WlPointer, WaylandClient.wl_proxy_get_version(seat), 0);
+            _ = WaylandClient.wl_proxy_add_listener(app.Pointer, app._pointerListener, data);
+        }
+
+        if ((capabilities & 2u) is not 0 && app.Keyboard is 0)
+        {
+            app.Keyboard = WaylandClient.wl_proxy_marshal_flags(seat, 1, WaylandInterfaces.WlKeyboard, WaylandClient.wl_proxy_get_version(seat), 0);
+            _ = WaylandClient.wl_proxy_add_listener(app.Keyboard, app._keyboardListener, data);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnSeatName(nint data, nint seat, byte* name)
+    {
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPointerEnter(nint data, nint pointer, uint serial, nint surface, int sx, int sy)
+    {
+        if (GCHandle.FromIntPtr(data).Target is WaylandApplication app && app.Windows.TryGetValue(surface, out var window))
+        {
+            app._pointerWindow = window;
+            app._pointerPosition = new(sx >> 8, sy >> 8);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPointerLeave(nint data, nint pointer, uint serial, nint surface)
+    {
+        if (GCHandle.FromIntPtr(data).Target is WaylandApplication app)
+            app._pointerWindow = null;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPointerMotion(nint data, nint pointer, uint time, int sx, int sy)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app || app._pointerWindow is null)
+            return;
+
+        app._pointerPosition = new(sx >> 8, sy >> 8);
+        app._pointerWindow.RaiseMouseMove(new(app._pointerPosition, app._modifiers));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPointerButton(nint data, nint pointer, uint serial, uint time, uint button, uint state)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app || app._pointerWindow is null)
+            return;
+
+        var mapped = WaylandInput.MapMouseButton(button);
+        if (state is 1)
+            app._pointerWindow.RaiseMouseDown(new(mapped, app._pointerPosition, app._modifiers));
+        else
+            app._pointerWindow.RaiseMouseUp(new(mapped, app._pointerPosition, app._modifiers));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPointerAxis(nint data, nint pointer, uint time, uint axis, int value)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app || app._pointerWindow is null)
+            return;
+
+        float delta = value / 256f;
+        if (axis is 0)
+            app._pointerWindow.RaiseMouseWheel(new(app._pointerPosition, 0, -delta, app._modifiers));
+        else
+            app._pointerWindow.RaiseMouseWheel(new(app._pointerPosition, delta, 0, app._modifiers));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnKeyboardKeymap(nint data, nint keyboard, uint format, int fd, uint size)
+    {
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnKeyboardEnter(nint data, nint keyboard, uint serial, nint surface, nint keys)
+    {
+        if (GCHandle.FromIntPtr(data).Target is WaylandApplication app && app.Windows.TryGetValue(surface, out var window))
+            app._keyboardWindow = window;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnKeyboardLeave(nint data, nint keyboard, uint serial, nint surface)
+    {
+        if (GCHandle.FromIntPtr(data).Target is WaylandApplication app)
+            app._keyboardWindow = null;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnKeyboardKey(nint data, nint keyboard, uint serial, uint time, uint key, uint state)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app || app._keyboardWindow is null)
+            return;
+
+        var mapped = WaylandInput.MapEvdevKey(key);
+        if (state is 1)
+            app._keyboardWindow.RaiseKeyDown(new(mapped, app._modifiers));
+        else if (state is 0)
+            app._keyboardWindow.RaiseKeyUp(new(mapped, app._modifiers));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnKeyboardModifiers(nint data, nint keyboard, uint serial, uint modsDepressed, uint modsLatched, uint modsLocked, uint group)
+    {
+        if (GCHandle.FromIntPtr(data).Target is WaylandApplication app)
+            app._modifiers = WaylandInput.MapModifiers(modsDepressed);
+    }
+}

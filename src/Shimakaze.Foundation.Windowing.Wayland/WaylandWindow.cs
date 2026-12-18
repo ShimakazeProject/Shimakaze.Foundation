@@ -1,0 +1,269 @@
+using System;
+using System.ComponentModel;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+
+using Shimakaze.Foundation.Windowing.Input;
+using Shimakaze.Foundation.Windowing.Wayland.Native;
+
+namespace Shimakaze.Foundation.Windowing.Wayland;
+
+/// <summary>
+/// 表示基于 Wayland (xdg-shell) 的 <see cref="Window"/> 实现。
+/// </summary>
+[SupportedOSPlatform("linux")]
+public sealed unsafe partial class WaylandWindow : Window
+{
+    private readonly WaylandApplication _app;
+    private readonly GCHandle _selfHandle;
+    private readonly nint* _xdgSurfaceListener;
+    private readonly nint* _xdgToplevelListener;
+
+    private nint _surface;
+    private nint _xdgSurface;
+    private nint _xdgToplevel;
+    private string _title;
+    private Size _size;
+    private bool _isVisible;
+    private WindowState _state = WindowState.Normal;
+
+    /// <summary>
+    /// 初始化 <see cref="WaylandWindow"/> 类的新实例并创建底层 Wayland 表面与 <c>xdg_toplevel</c>。
+    /// </summary>
+    /// <param name="title">窗口标题。</param>
+    /// <param name="width">窗口初始宽度（以像素为单位）。</param>
+    /// <param name="height">窗口初始高度（以像素为单位）。</param>
+    public WaylandWindow(string title = "Shimakaze Window", int width = 800, int height = 600)
+    {
+        if (Application.Current is not WaylandApplication app)
+            throw new InvalidOperationException("当前应用程序不是 WaylandApplication 实例。");
+
+        _app = app;
+        _title = title;
+        _size = new(width, height);
+        _selfHandle = GCHandle.Alloc(this);
+
+        _surface = WaylandClient.wl_proxy_marshal_flags(
+            _app.Compositor,
+            0,
+            WaylandInterfaces.WlSurface,
+            WaylandClient.wl_proxy_get_version(_app.Compositor),
+            0);
+
+        _xdgSurface = WaylandClient.wl_proxy_marshal_flags(
+            _app.XdgWmBase,
+            2,
+            WaylandInterfaces.XdgSurface,
+            WaylandClient.wl_proxy_get_version(_app.XdgWmBase),
+            0,
+            _surface);
+
+        _xdgSurfaceListener = (nint*)NativeMemory.AllocZeroed((nuint)sizeof(nint));
+        _xdgSurfaceListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, void>)&OnXdgSurfaceConfigure;
+        _ = WaylandClient.wl_proxy_add_listener(_xdgSurface, _xdgSurfaceListener, GCHandle.ToIntPtr(_selfHandle));
+
+        _xdgToplevel = WaylandClient.wl_proxy_marshal_flags(
+            _xdgSurface,
+            1,
+            WaylandInterfaces.XdgToplevel,
+            WaylandClient.wl_proxy_get_version(_xdgSurface),
+            0);
+
+        _xdgToplevelListener = (nint*)NativeMemory.AllocZeroed((nuint)(2 * sizeof(nint)));
+        _xdgToplevelListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, int, int, nint, void>)&OnXdgToplevelConfigure;
+        _xdgToplevelListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnXdgToplevelClose;
+        _ = WaylandClient.wl_proxy_add_listener(_xdgToplevel, _xdgToplevelListener, GCHandle.ToIntPtr(_selfHandle));
+
+        _app.Windows[_surface] = this;
+        Title = title;
+        CommitSurface();
+    }
+
+    /// <inheritdoc />
+    public override nint Handle => _surface;
+
+    /// <inheritdoc />
+    public override string Title
+    {
+        get => _title;
+        set
+        {
+            EnsureNotDestroyed();
+            _title = value;
+            _ = WaylandClient.wl_proxy_marshal_flags(
+                _xdgToplevel,
+                2,
+                null,
+                WaylandClient.wl_proxy_get_version(_xdgToplevel),
+                0,
+                value);
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Wayland 协议不允许客户端主动查询或设置顶级窗口的屏幕坐标，因此始终返回 <see cref="Point.Empty"/>。</remarks>
+    public override Point Location
+    {
+        get => Point.Empty;
+        set { }
+    }
+
+    /// <inheritdoc />
+    public override Size Size
+    {
+        get => _size;
+        set
+        {
+            EnsureNotDestroyed();
+            if (_size == value)
+                return;
+
+            _size = value;
+            OnSizeChanged(new(value));
+        }
+    }
+
+    /// <inheritdoc />
+    public override bool IsVisible => _surface is not 0 && _isVisible;
+
+    /// <inheritdoc />
+    public override WindowState WindowState
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            return _state;
+        }
+        set
+        {
+            switch (value)
+            {
+                case WindowState.Normal:
+                    Restore();
+                    break;
+                case WindowState.Minimized:
+                    Minimize();
+                    break;
+                case WindowState.Maximized:
+                    Maximize();
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(value), value, null);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public override void Show()
+    {
+        EnsureNotDestroyed();
+        _isVisible = true;
+        CommitSurface();
+    }
+
+    /// <inheritdoc />
+    public override void Hide()
+    {
+        EnsureNotDestroyed();
+        _isVisible = false;
+        _ = WaylandClient.wl_proxy_marshal_flags(_surface, 1, null, WaylandClient.wl_proxy_get_version(_surface), 0, 0);
+        CommitSurface();
+    }
+
+    /// <inheritdoc />
+    public override void Minimize()
+    {
+        EnsureNotDestroyed();
+        _ = WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 13, null, WaylandClient.wl_proxy_get_version(_xdgToplevel), 0);
+        SetState(WindowState.Minimized);
+    }
+
+    /// <inheritdoc />
+    public override void Maximize()
+    {
+        EnsureNotDestroyed();
+        _ = WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 9, null, WaylandClient.wl_proxy_get_version(_xdgToplevel), 0, 0);
+        SetState(WindowState.Maximized);
+    }
+
+    /// <inheritdoc />
+    public override void Restore()
+    {
+        EnsureNotDestroyed();
+        if (_state is WindowState.Maximized)
+            _ = WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 10, null, WaylandClient.wl_proxy_get_version(_xdgToplevel), 0);
+
+        SetState(WindowState.Normal);
+    }
+
+    /// <inheritdoc />
+    public override void Close()
+    {
+        if (_surface is 0)
+            return;
+
+        CancelEventArgs args = new();
+        OnClosing(args);
+        if (!args.Cancel)
+            Dispose();
+    }
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (_xdgToplevel is not 0)
+        {
+            _ = WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 0, null, WaylandClient.wl_proxy_get_version(_xdgToplevel), WaylandClient.WlMarshalFlagDestroy);
+            _xdgToplevel = 0;
+        }
+
+        if (_xdgSurface is not 0)
+        {
+            _ = WaylandClient.wl_proxy_marshal_flags(_xdgSurface, 0, null, WaylandClient.wl_proxy_get_version(_xdgSurface), WaylandClient.WlMarshalFlagDestroy);
+            _xdgSurface = 0;
+        }
+
+        if (_surface is not 0)
+        {
+            _app.Windows.TryRemove(_surface, out _);
+            _ = WaylandClient.wl_proxy_marshal_flags(_surface, 0, null, WaylandClient.wl_proxy_get_version(_surface), WaylandClient.WlMarshalFlagDestroy);
+            _surface = 0;
+            _isVisible = false;
+            OnClosed(EventArgs.Empty);
+        }
+
+        NativeMemory.Free(_xdgSurfaceListener);
+        NativeMemory.Free(_xdgToplevelListener);
+
+        if (_selfHandle.IsAllocated)
+            _selfHandle.Free();
+
+        base.Dispose(disposing);
+    }
+
+    private void CommitSurface()
+    {
+        _ = WaylandClient.wl_proxy_marshal_flags(_surface, 6, null, WaylandClient.wl_proxy_get_version(_surface), 0);
+        _ = WaylandClient.wl_display_flush(_app.Display);
+    }
+
+    private void SetState(WindowState newState)
+    {
+        if (_state == newState)
+            return;
+
+        _state = newState;
+        OnStateChanged(new(newState));
+    }
+
+    internal void RaiseKeyDown(KeyEventArgs e) => OnKeyDown(e);
+    internal void RaiseKeyUp(KeyEventArgs e) => OnKeyUp(e);
+    internal void RaiseMouseDown(MouseButtonEventArgs e) => OnMouseDown(e);
+    internal void RaiseMouseUp(MouseButtonEventArgs e) => OnMouseUp(e);
+    internal void RaiseMouseMove(MouseMoveEventArgs e) => OnMouseMove(e);
+    internal void RaiseMouseWheel(MouseWheelEventArgs e) => OnMouseWheel(e);
+
+    private void EnsureNotDestroyed()
+        => ObjectDisposedException.ThrowIf(_surface is 0, this);
+}
