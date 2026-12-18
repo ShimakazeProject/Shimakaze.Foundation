@@ -40,6 +40,9 @@ internal static partial class ObjC
     public static nint Call(nint self, string sel, nint a)
         => objc_msgSend(self, sel_registerName(sel), a);
 
+    public static nint Call(nint self, string sel, nint a, nint b)
+        => objc_msgSend(self, sel_registerName(sel), a, b);
+
     public static nint Call(nint self, string sel, nuint a)
         => objc_msgSend(self, sel_registerName(sel), a);
 
@@ -72,6 +75,9 @@ internal static partial class ObjC
 
     [LibraryImport(ObjCLib)]
     private static partial nint objc_msgSend(nint self, nint op, nint a);
+
+    [LibraryImport(ObjCLib)]
+    private static partial nint objc_msgSend(nint self, nint op, nint a, nint b);
 
     [LibraryImport(ObjCLib)]
     private static partial nint objc_msgSend(nint self, nint op, nuint a);

@@ -12,6 +12,10 @@ namespace Shimakaze.Foundation.Windowing.Cocoa;
 public sealed class CocoaApplication : Application
 {
     private readonly nint _handle;
+    private readonly CocoaClipboard _clipboard = new();
+
+    /// <inheritdoc />
+    public override IClipboard? Clipboard => _clipboard;
 
     /// <summary>
     /// 初始化 <see cref="CocoaApplication"/> 类的新实例。
