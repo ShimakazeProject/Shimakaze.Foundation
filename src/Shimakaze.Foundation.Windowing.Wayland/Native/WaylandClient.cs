@@ -87,6 +87,7 @@ internal static unsafe class WaylandInterfaces
     public static readonly WaylandClient.WlInterface* WlDataDevice = CreateInterface("wl_data_device", 3);
     public static readonly WaylandClient.WlInterface* WlDataSource = CreateInterface("wl_data_source", 3);
     public static readonly WaylandClient.WlInterface* WlDataOffer = CreateInterface("wl_data_offer", 3);
+    public static readonly WaylandClient.WlInterface* WlOutput = CreateInterface("wl_output", 4);
 
     private static WaylandClient.WlInterface* CreateInterface(string name, int version)
     {

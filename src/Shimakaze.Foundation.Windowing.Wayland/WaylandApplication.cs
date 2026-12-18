@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -25,6 +26,9 @@ public sealed unsafe class WaylandApplication : Application
     private readonly nint* _seatListener;
     private readonly nint* _pointerListener;
     private readonly nint* _keyboardListener;
+    private readonly nint* _outputListener;
+    private readonly Dictionary<nint, WaylandOutputState> _outputs = [];
+    private readonly List<nint> _outputOrder = [];
 
     internal readonly ConcurrentDictionary<nint, WaylandWindow> Windows = new();
     internal nint Display { get; private set; }
@@ -89,6 +93,14 @@ public sealed unsafe class WaylandApplication : Application
         _keyboardListener[3] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, uint, uint, void>)&OnKeyboardKey;
         _keyboardListener[4] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, uint, uint, uint, void>)&OnKeyboardModifiers;
 
+        _outputListener = (nint*)NativeMemory.AllocZeroed((nuint)(6 * sizeof(nint)));
+        _outputListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, int, int, int, int, int, byte*, byte*, int, void>)&OnOutputGeometry;
+        _outputListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, int, int, int, void>)&OnOutputMode;
+        _outputListener[2] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnOutputDone;
+        _outputListener[3] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, int, void>)&OnOutputScale;
+        _outputListener[4] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte*, void>)&OnOutputName;
+        _outputListener[5] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte*, void>)&OnOutputDescription;
+
         _ = WaylandClient.wl_display_roundtrip(Display);
         _clipboard = new(this);
     }
@@ -152,6 +164,12 @@ public sealed unsafe class WaylandApplication : Application
             Compositor = 0;
         }
 
+        foreach (nint output in _outputOrder)
+            WaylandClient.wl_proxy_destroy(output);
+
+        _outputs.Clear();
+        _outputOrder.Clear();
+
         if (Registry is not 0)
         {
             WaylandClient.wl_proxy_destroy(Registry);
@@ -169,11 +187,46 @@ public sealed unsafe class WaylandApplication : Application
         NativeMemory.Free(_seatListener);
         NativeMemory.Free(_pointerListener);
         NativeMemory.Free(_keyboardListener);
+        NativeMemory.Free(_outputListener);
 
         if (_selfHandle.IsAllocated)
             _selfHandle.Free();
 
         base.Dispose(disposing);
+    }
+
+    /// <summary>
+    /// 获取当前系统中所有可用显示器的信息列表。
+    /// </summary>
+    /// <returns>
+    /// 包含所有显示器信息的只读列表。
+    /// </returns>
+    public override IReadOnlyList<MonitorInfo> GetMonitors()
+    {
+        if (Display is not 0)
+            _ = WaylandClient.wl_display_roundtrip(Display);
+
+        List<MonitorInfo> monitors = new(_outputOrder.Count);
+        for (int i = 0; i < _outputOrder.Count; i++)
+        {
+            nint handle = _outputOrder[i];
+            if (!_outputs.TryGetValue(handle, out WaylandOutputState? state))
+                continue;
+
+            Rectangle bounds = new(state.X, state.Y, state.Width, state.Height);
+            monitors.Add(new MonitorInfo
+            {
+                Handle = handle,
+                Name = state.Name,
+                Bounds = bounds,
+                WorkingArea = bounds,
+                ScaleFactor = state.Scale,
+                RefreshRate = state.RefreshRate,
+                IsPrimary = i == 0
+            });
+        }
+
+        return monitors;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -237,11 +290,129 @@ public sealed unsafe class WaylandApplication : Application
                 Math.Min(version, 3u),
                 0);
         }
+        else if (ifaceName is "wl_output")
+        {
+            nint output = WaylandClient.wl_proxy_marshal_flags(
+                registry,
+                0,
+                WaylandInterfaces.WlOutput,
+                Math.Min(version, 4u),
+                0,
+                name,
+                "wl_output",
+                Math.Min(version, 4u),
+                0);
+            if (output is not 0)
+            {
+                app._outputs[output] = new WaylandOutputState(output, name);
+                app._outputOrder.Add(output);
+                _ = WaylandClient.wl_proxy_add_listener(output, app._outputListener, data);
+            }
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnRegistryGlobalRemove(nint data, nint registry, uint name)
     {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        for (int i = app._outputOrder.Count - 1; i >= 0; i--)
+        {
+            nint handle = app._outputOrder[i];
+            if (app._outputs.TryGetValue(handle, out WaylandOutputState? state) && state.GlobalName == name)
+            {
+                _ = app._outputs.Remove(handle);
+                app._outputOrder.RemoveAt(i);
+                WaylandClient.wl_proxy_destroy(handle);
+            }
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnOutputGeometry(nint data, nint output, int x, int y, int physicalWidth, int physicalHeight, int subpixel, byte* make, byte* model, int transform)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        if (!app._outputs.TryGetValue(output, out WaylandOutputState? state))
+            return;
+
+        state.X = x;
+        state.Y = y;
+        if (string.IsNullOrEmpty(state.Name))
+        {
+            string? modelName = Marshal.PtrToStringUTF8((nint)model);
+            if (!string.IsNullOrEmpty(modelName))
+                state.Name = modelName;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnOutputMode(nint data, nint output, uint flags, int width, int height, int refresh)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        if (!app._outputs.TryGetValue(output, out WaylandOutputState? state))
+            return;
+
+        if ((flags & 1u) is not 0)
+        {
+            state.Width = width;
+            state.Height = height;
+            state.RefreshRate = refresh > 0 ? refresh / 1000 : 0;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnOutputDone(nint data, nint output)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        if (app._outputs.TryGetValue(output, out WaylandOutputState? state))
+            state.Done = true;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnOutputScale(nint data, nint output, int factor)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        if (app._outputs.TryGetValue(output, out WaylandOutputState? state) && factor > 0)
+            state.Scale = factor;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnOutputName(nint data, nint output, byte* name)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        string? outputName = Marshal.PtrToStringUTF8((nint)name);
+        if (outputName is not null && app._outputs.TryGetValue(output, out WaylandOutputState? state))
+            state.Name = outputName;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnOutputDescription(nint data, nint output, byte* description)
+    {
+    }
+
+    private sealed class WaylandOutputState(nint handle, uint globalName)
+    {
+        public nint Handle { get; } = handle;
+        public uint GlobalName { get; } = globalName;
+        public int X { get; set; }
+        public int Y { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public int RefreshRate { get; set; }
+        public double Scale { get; set; } = 1.0;
+        public string Name { get; set; } = string.Empty;
+        public bool Done { get; set; }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
