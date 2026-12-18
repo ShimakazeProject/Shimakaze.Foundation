@@ -206,6 +206,9 @@ public sealed unsafe class WaylandApplication : Application
     public override IMessageBox? MessageBox => _messageBox;
 
     /// <inheritdoc />
+    public override ITrayIcon? CreateTrayIcon() => null;
+
+    /// <inheritdoc />
     public override SystemTheme SystemTheme
     {
         get
