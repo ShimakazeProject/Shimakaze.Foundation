@@ -84,6 +84,9 @@ public sealed unsafe class XWindow : Window
             | X11.ButtonPressMask
             | X11.ButtonReleaseMask
             | X11.PointerMotionMask
+            | X11.EnterWindowMask
+            | X11.LeaveWindowMask
+            | X11.FocusChangeMask
             | X11.StructureNotifyMask);
 
         _wmDeleteWindow = X11.XInternAtom(_app.Display, "WM_DELETE_WINDOW", false);

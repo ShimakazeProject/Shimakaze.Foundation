@@ -13,6 +13,7 @@
   <Folder Name="/Windowing/">
     <Project Path="src/Shimakaze.Foundation.Windowing.Abstractions/Shimakaze.Foundation.Windowing.Abstractions.csproj" />
     <Project Path="src/Shimakaze.Foundation.Windowing.Cocoa/Shimakaze.Foundation.Windowing.Cocoa.csproj" />
+    <Project Path="src/Shimakaze.Foundation.Windowing.Linux.Common/Shimakaze.Foundation.Windowing.Linux.Common.csproj" />
     <Project Path="src/Shimakaze.Foundation.Windowing.Wayland/Shimakaze.Foundation.Windowing.Wayland.csproj" />
     <Project Path="src/Shimakaze.Foundation.Windowing.Win32/Shimakaze.Foundation.Windowing.Win32.csproj" />
     <Project Path="src/Shimakaze.Foundation.Windowing.X/Shimakaze.Foundation.Windowing.X.csproj" />

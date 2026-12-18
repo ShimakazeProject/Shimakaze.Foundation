@@ -4,7 +4,7 @@ namespace Shimakaze.Foundation.Windowing.Wayland.Native;
 
 internal static unsafe partial class WaylandClient
 {
-    private const string WaylandLib = "wayland-client";
+    private const string WaylandLib = "libwayland-client.so.0";
     public const uint WlMarshalFlagDestroy = 1 << 0;
 
     [StructLayout(LayoutKind.Sequential)]

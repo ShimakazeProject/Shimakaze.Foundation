@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shimakaze.Foundation.Windowing.Abstractions\Shimakaze.Foundation.Windowing.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Shimakaze.Foundation.Windowing.X" />
+    <InternalsVisibleTo Include="Shimakaze.Foundation.Windowing.Wayland" />
+  </ItemGroup>
+
+</Project>

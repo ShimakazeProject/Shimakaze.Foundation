@@ -4,9 +4,9 @@ namespace Shimakaze.Foundation.Windowing.X.Native;
 
 internal static unsafe partial class X11
 {
-    private const string X11Lib = "X11";
-    private const string XrandrLib = "Xrandr";
-    private const string XcursorLib = "Xcursor";
+    private const string X11Lib = "libX11.so.6";
+    private const string XrandrLib = "libXrandr.so.2";
+    private const string XcursorLib = "libXcursor.so.1";
 
     public const int KeyPress = 2;
     public const int KeyRelease = 3;
@@ -32,8 +32,11 @@ internal static unsafe partial class X11
     public const long KeyReleaseMask = 1L << 1;
     public const long ButtonPressMask = 1L << 2;
     public const long ButtonReleaseMask = 1L << 3;
+    public const long EnterWindowMask = 1L << 4;
+    public const long LeaveWindowMask = 1L << 5;
     public const long PointerMotionMask = 1L << 6;
     public const long StructureNotifyMask = 1L << 17;
+    public const long FocusChangeMask = 1L << 21;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct XWindowAttributes
