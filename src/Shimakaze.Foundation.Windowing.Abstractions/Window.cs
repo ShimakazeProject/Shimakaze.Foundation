@@ -147,6 +147,19 @@ public abstract class Window : IDisposable
     public event EventHandler<MouseWheelEventArgs>? MouseWheel;
 
     /// <summary>
+    /// 当文件拖放到窗口中时发生。
+    /// </summary>
+    public event EventHandler<FileDropEventArgs>? FileDrop;
+
+    /// <summary>
+    /// 引发 <see cref="FileDrop"/> 事件。
+    /// </summary>
+    /// <param name="e">
+    /// 包含事件数据的 <see cref="FileDropEventArgs"/>。
+    /// </param>
+    protected virtual void OnFileDrop(FileDropEventArgs e) => FileDrop?.Invoke(this, e);
+
+    /// <summary>
     /// 显示窗口。
     /// </summary>
     public abstract void Show();
