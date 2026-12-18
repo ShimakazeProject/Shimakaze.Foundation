@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -202,6 +203,45 @@ public sealed unsafe class WaylandApplication : Application
 
     /// <inheritdoc />
     public override IMessageBox? MessageBox => _messageBox;
+
+    /// <inheritdoc />
+    public override SystemTheme SystemTheme
+    {
+        get
+        {
+            try
+            {
+                ProcessStartInfo startInfo = new()
+                {
+                    FileName = "gsettings",
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                startInfo.ArgumentList.Add("get");
+                startInfo.ArgumentList.Add("org.gnome.desktop.interface");
+                startInfo.ArgumentList.Add("color-scheme");
+
+                using Process? process = Process.Start(startInfo);
+                if (process is null)
+                    return SystemTheme.Unknown;
+
+                string output = process.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+                if (process.ExitCode is not 0)
+                    return SystemTheme.Unknown;
+
+                return output.Contains("dark", StringComparison.OrdinalIgnoreCase)
+                    ? SystemTheme.Dark
+                    : SystemTheme.Light;
+            }
+            catch
+            {
+                return SystemTheme.Unknown;
+            }
+        }
+    }
 
     /// <inheritdoc />
     public override IReadOnlyList<MonitorInfo> GetMonitors()
