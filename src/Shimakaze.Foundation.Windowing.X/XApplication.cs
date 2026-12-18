@@ -19,10 +19,14 @@ public sealed class XApplication : Application
 {
     private readonly CancellationTokenSource _cancellationTokenSource = new();
     private readonly XClipboard _clipboard;
+    private readonly XFileDialog _fileDialog = new();
     internal readonly ConcurrentDictionary<nuint, XWindow> Windows = new();
 
     /// <inheritdoc />
     public override IClipboard? Clipboard => _clipboard;
+
+    /// <inheritdoc />
+    public override IFileDialog? FileDialog => _fileDialog;
 
     /// <summary>
     /// 获取当前应用程序关联的 X11 Display 句柄。
