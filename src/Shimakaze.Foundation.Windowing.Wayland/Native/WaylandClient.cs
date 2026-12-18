@@ -62,6 +62,12 @@ internal static unsafe partial class WaylandClient
     [LibraryImport(WaylandLib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, string arg0);
 
+    [LibraryImport(WaylandLib)]
+    internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, nint arg0, uint arg1);
+
+    [LibraryImport(WaylandLib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, string arg0, int arg1);
+
     [LibraryImport(WaylandLib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, uint arg0, string arg1, uint arg2, nint arg3);
 }
@@ -77,6 +83,10 @@ internal static unsafe class WaylandInterfaces
     public static readonly WaylandClient.WlInterface* WlSeat = CreateInterface("wl_seat", 5);
     public static readonly WaylandClient.WlInterface* WlPointer = CreateInterface("wl_pointer", 5);
     public static readonly WaylandClient.WlInterface* WlKeyboard = CreateInterface("wl_keyboard", 5);
+    public static readonly WaylandClient.WlInterface* WlDataDeviceManager = CreateInterface("wl_data_device_manager", 3);
+    public static readonly WaylandClient.WlInterface* WlDataDevice = CreateInterface("wl_data_device", 3);
+    public static readonly WaylandClient.WlInterface* WlDataSource = CreateInterface("wl_data_source", 3);
+    public static readonly WaylandClient.WlInterface* WlDataOffer = CreateInterface("wl_data_offer", 3);
 
     private static WaylandClient.WlInterface* CreateInterface(string name, int version)
     {

@@ -34,7 +34,10 @@ public sealed unsafe class WaylandApplication : Application
     internal nint Seat { get; private set; }
     internal nint Pointer { get; private set; }
     internal nint Keyboard { get; private set; }
+    internal nint DataDeviceManager { get; private set; }
+    internal uint LastSerial { get; private set; }
 
+    private readonly WaylandClipboard _clipboard;
     private WaylandWindow? _pointerWindow;
     private WaylandWindow? _keyboardWindow;
     private Point _pointerPosition;
@@ -87,7 +90,11 @@ public sealed unsafe class WaylandApplication : Application
         _keyboardListener[4] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, uint, uint, uint, void>)&OnKeyboardModifiers;
 
         _ = WaylandClient.wl_display_roundtrip(Display);
+        _clipboard = new(this);
     }
+
+    /// <inheritdoc />
+    public override IClipboard? Clipboard => _clipboard;
 
     /// <inheritdoc />
     public override void Run()
@@ -122,7 +129,16 @@ public sealed unsafe class WaylandApplication : Application
     protected override void Dispose(bool disposing)
     {
         if (disposing)
+        {
+            _clipboard.Dispose();
             _cancellationTokenSource.Dispose();
+        }
+
+        if (DataDeviceManager is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(DataDeviceManager);
+            DataDeviceManager = 0;
+        }
 
         if (XdgWmBase is not 0)
         {
@@ -208,6 +224,19 @@ public sealed unsafe class WaylandApplication : Application
                 0);
             _ = WaylandClient.wl_proxy_add_listener(app.Seat, app._seatListener, data);
         }
+        else if (ifaceName is "wl_data_device_manager")
+        {
+            app.DataDeviceManager = WaylandClient.wl_proxy_marshal_flags(
+                registry,
+                0,
+                WaylandInterfaces.WlDataDeviceManager,
+                Math.Min(version, 3u),
+                0,
+                name,
+                "wl_data_device_manager",
+                Math.Min(version, 3u),
+                0);
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -276,6 +305,7 @@ public sealed unsafe class WaylandApplication : Application
         if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app || app._pointerWindow is null)
             return;
 
+        app.LastSerial = serial;
         var mapped = WaylandInput.MapMouseButton(button);
         if (state is 1)
             app._pointerWindow.RaiseMouseDown(new(mapped, app._pointerPosition, app._modifiers));
@@ -305,7 +335,10 @@ public sealed unsafe class WaylandApplication : Application
     private static void OnKeyboardEnter(nint data, nint keyboard, uint serial, nint surface, nint keys)
     {
         if (GCHandle.FromIntPtr(data).Target is WaylandApplication app && app.Windows.TryGetValue(surface, out var window))
+        {
+            app.LastSerial = serial;
             app._keyboardWindow = window;
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -321,6 +354,7 @@ public sealed unsafe class WaylandApplication : Application
         if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app || app._keyboardWindow is null)
             return;
 
+        app.LastSerial = serial;
         var mapped = WaylandInput.MapEvdevKey(key);
         if (state is 1)
             app._keyboardWindow.RaiseKeyDown(new(mapped, app._modifiers));
