@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Drawing;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -39,6 +41,8 @@ public sealed unsafe partial class CocoaWindow
             ObjC.AddMethod(cls, "rightMouseDragged:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&OnMouseMoveNative, "v@:@");
             ObjC.AddMethod(cls, "otherMouseDragged:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&OnMouseMoveNative, "v@:@");
             ObjC.AddMethod(cls, "scrollWheel:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&OnScrollWheelNative, "v@:@");
+            ObjC.AddMethod(cls, "draggingEntered:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, nuint>)&OnDraggingEnteredNative, "Q@:@");
+            ObjC.AddMethod(cls, "performDragOperation:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, bool>)&OnPerformDragOperationNative, "B@:@");
             ObjC.RegisterClassPair(cls);
             s_windowClass = cls;
             return cls;
@@ -114,5 +118,40 @@ public sealed unsafe partial class CocoaWindow
         float dy = (float)ObjC.CallDouble(nsEvent, "scrollingDeltaY");
         var mods = CocoaInput.MapModifiers(ObjC.CallNUInt(nsEvent, "modifierFlags"));
         window.OnMouseWheel(new(new((int)pt.X, (int)pt.Y), dx, dy, mods));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nuint OnDraggingEnteredNative(nint self, nint op, nint sender)
+        => Windows.ContainsKey(self) ? (nuint)1 : 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static bool OnPerformDragOperationNative(nint self, nint op, nint sender)
+    {
+        if (!Windows.TryGetValue(self, out var window))
+            return false;
+
+        nint pasteboard = ObjC.Call(sender, "draggingPasteboard");
+        if (pasteboard is 0)
+            return false;
+
+        nint nsType = NSStringMarshaller.ConvertToUnmanaged("NSFilenamesPboardType");
+        nint filesArray = ObjC.Call(pasteboard, "propertyListForType:", nsType);
+        if (filesArray is 0)
+            return false;
+
+        nint count = ObjC.Call(filesArray, "count");
+        List<string> files = new((int)count);
+        for (int i = 0; i < (int)count; i++)
+        {
+            nint nsPath = ObjC.Call(filesArray, "objectAtIndex:", (nuint)i);
+            string? path = NSStringMarshaller.ConvertToManaged(nsPath);
+            if (path is not null)
+                files.Add(path);
+        }
+
+        var pt = ObjC.CallCGPoint(sender, "draggingLocation");
+        Point location = new((int)pt.X, (int)pt.Y);
+        window.OnFileDrop(new(files, location));
+        return true;
     }
 }

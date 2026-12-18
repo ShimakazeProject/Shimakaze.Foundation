@@ -36,6 +36,11 @@ public sealed unsafe partial class CocoaWindow : Window
 
         Windows[_handle] = this;
         ObjC.Call(_handle, "setAcceptsMouseMovedEvents:", true);
+
+        nint dragType = NSStringMarshaller.ConvertToUnmanaged("NSFilenamesPboardType");
+        nint dragTypes = ObjC.Call(ObjC.GetClass("NSArray"), "arrayWithObject:", dragType);
+        ObjC.Call(_handle, "registerForDraggedTypes:", dragTypes);
+
         Title = title;
     }
 
