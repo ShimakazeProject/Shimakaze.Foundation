@@ -59,6 +59,25 @@ public abstract class Application : IDisposable
     public virtual IMessageBox? MessageBox => null;
 
     /// <summary>
+    /// 获取当前系统的颜色主题。
+    /// </summary>
+    public virtual SystemTheme SystemTheme => SystemTheme.Unknown;
+
+    /// <summary>
+    /// 当系统颜色主题发生变更时发生。
+    /// </summary>
+    public event EventHandler<SystemThemeChangedEventArgs>? SystemThemeChanged;
+
+    /// <summary>
+    /// 引发 <see cref="SystemThemeChanged"/> 事件。
+    /// </summary>
+    /// <param name="e">
+    /// 包含事件数据的 <see cref="SystemThemeChangedEventArgs"/>。
+    /// </param>
+    protected virtual void OnSystemThemeChanged(SystemThemeChangedEventArgs e)
+        => SystemThemeChanged?.Invoke(this, e);
+
+    /// <summary>
     /// 初始化 <see cref="Application"/> 类的新实例，并将其注册为全局唯一实例。
     /// </summary>
     /// <param name="dispatcher">可选的调度器实例；为 <see langword="null"/> 时将创建新的 <see cref="Threading.Dispatcher"/>。</param>
