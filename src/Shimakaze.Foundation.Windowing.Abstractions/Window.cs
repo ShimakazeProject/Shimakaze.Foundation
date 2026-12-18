@@ -215,6 +215,11 @@ public abstract class Window : IDisposable
     public virtual bool IsFullscreen { get; set; }
 
     /// <summary>
+    /// 获取或设置一个值，指示当前窗口是否启用输入法（IME）。
+    /// </summary>
+    public virtual bool IsImeEnabled { get; set; }
+
+    /// <summary>
     /// 设置窗口的图标（RGBA32 像素数据）。
     /// </summary>
     /// <param name="rgbaData">
