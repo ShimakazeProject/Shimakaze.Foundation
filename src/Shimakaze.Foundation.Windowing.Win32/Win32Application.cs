@@ -143,12 +143,37 @@ public sealed class Win32Application : Application
         if (!OperatingSystem.IsWindowsVersionAtLeast(6, 0, 6000))
             return false;
 
-        uint vk = (uint)key;
-        if (!PInvoke.RegisterHotKey(HWND.Null, id, winModifiers, vk))
+        uint vk = MapKeyToVirtualKey(key);
+        if (vk is 0 || !PInvoke.RegisterHotKey(HWND.Null, id, winModifiers, vk))
             return false;
 
         _hotkeys[id] = (key, modifiers);
         return true;
+    }
+
+    private static uint MapKeyToVirtualKey(Key key)
+    {
+        if (key is >= Key.A and <= Key.Z)
+            return (uint)(0x41 + (key - Key.A));
+        if (key is >= Key.D1 and <= Key.D9)
+            return (uint)(0x31 + (key - Key.D1));
+        if (key is Key.D0)
+            return 0x30;
+        if (key is >= Key.F1 and <= Key.F12)
+            return (uint)(0x70 + (key - Key.F1));
+        if (key is >= Key.F13 and <= Key.F24)
+            return (uint)(0x7C + (key - Key.F13));
+        if (key is Key.Space)
+            return 0x20;
+        if (key is Key.Enter)
+            return 0x0D;
+        if (key is Key.Escape)
+            return 0x1B;
+        if (key is Key.Tab)
+            return 0x09;
+        if (key is Key.Backspace)
+            return 0x08;
+        return 0;
     }
 
     /// <inheritdoc />
