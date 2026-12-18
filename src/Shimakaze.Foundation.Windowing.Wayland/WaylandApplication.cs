@@ -43,6 +43,7 @@ public sealed unsafe class WaylandApplication : Application
 
     private readonly WaylandClipboard _clipboard;
     private readonly WaylandFileDialog _fileDialog = new();
+    private readonly WaylandMessageBox _messageBox = new();
     private WaylandWindow? _pointerWindow;
     private WaylandWindow? _keyboardWindow;
     private Point _pointerPosition;
@@ -198,6 +199,9 @@ public sealed unsafe class WaylandApplication : Application
 
     /// <inheritdoc />
     public override IFileDialog? FileDialog => _fileDialog;
+
+    /// <inheritdoc />
+    public override IMessageBox? MessageBox => _messageBox;
 
     /// <inheritdoc />
     public override IReadOnlyList<MonitorInfo> GetMonitors()
