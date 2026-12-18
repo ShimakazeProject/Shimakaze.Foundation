@@ -439,6 +439,17 @@ public sealed unsafe class WaylandApplication : Application
         }
     }
 
+    internal void SetImeEnabled(bool enabled)
+    {
+        if (TextInput is 0)
+            return;
+
+        uint version = WaylandClient.wl_proxy_get_version(TextInput);
+        _ = WaylandClient.wl_proxy_marshal_flags(TextInput, enabled ? 1u : 2u, null, version, 0);
+        _ = WaylandClient.wl_proxy_marshal_flags(TextInput, 7, null, version, 0);
+        _ = WaylandClient.wl_display_flush(Display);
+    }
+
     internal void SetImeCursorRectangle(int x, int y, int width, int height)
     {
         if (TextInput is 0)

@@ -35,6 +35,7 @@ public sealed unsafe partial class WaylandWindow : Window
     private bool _isBorderless;
     private bool _isTopMost;
     private bool _isFullscreen;
+    private bool _isImeEnabled = true;
     private double _opacity = 1.0;
     private WindowState _state = WindowState.Normal;
 
@@ -415,6 +416,25 @@ public sealed unsafe partial class WaylandWindow : Window
             hotX,
             hotY);
         _ = WaylandClient.wl_display_flush(_app.Display);
+    }
+
+    /// <inheritdoc />
+    public override bool IsImeEnabled
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            return _isImeEnabled;
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            if (_isImeEnabled == value)
+                return;
+
+            _isImeEnabled = value;
+            _app.SetImeEnabled(value);
+        }
     }
 
     /// <inheritdoc />
