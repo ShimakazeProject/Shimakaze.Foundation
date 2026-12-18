@@ -13,6 +13,7 @@ using Shimakaze.Foundation.Windowing.Input;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Dwm;
+using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.UI.Shell;
 using Windows.Win32.UI.Input;
 using Windows.Win32.UI.WindowsAndMessaging;
@@ -28,6 +29,14 @@ public sealed unsafe partial class Win32Window : Window
     private HWND _hwnd;
     private WindowState _lastState = WindowState.Normal;
     private InputMode _inputMode = InputMode.Standard;
+    private bool _isBorderless;
+    private bool _isTopMost;
+    private double _opacity = 1.0;
+    private Size _minSize;
+    private Size _maxSize;
+    private bool _isFullscreen;
+    private WINDOWPLACEMENT _savedPlacement = new() { length = (uint)Unsafe.SizeOf<WINDOWPLACEMENT>() };
+    private WINDOW_STYLE _savedStyle;
 
     /// <summary>
     /// 初始化 <see cref="Win32Window"/> 类的新实例并创建底层 Win32 窗口。
@@ -69,6 +78,162 @@ public sealed unsafe partial class Win32Window : Window
 
     /// <inheritdoc />
     public override nint Handle => (nint)_hwnd.Value;
+
+    /// <inheritdoc />
+    public override bool IsBorderless
+    {
+        get => _isBorderless;
+        set
+        {
+            if (_isBorderless == value)
+                return;
+
+            _isBorderless = value;
+            if (_isFullscreen)
+                return;
+
+            WINDOW_STYLE style = (WINDOW_STYLE)PInvoke.GetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE);
+            style = value
+                ? (style & ~WINDOW_STYLE.WS_OVERLAPPEDWINDOW) | WINDOW_STYLE.WS_POPUP
+                : (style & ~WINDOW_STYLE.WS_POPUP) | WINDOW_STYLE.WS_OVERLAPPEDWINDOW;
+
+            PInvoke.SetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE, (int)style);
+            PInvoke.SetWindowPos(
+                _hwnd,
+                HWND.Null,
+                0,
+                0,
+                0,
+                0,
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+                | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                | SET_WINDOW_POS_FLAGS.SWP_NOZORDER
+                | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
+        }
+    }
+
+    /// <inheritdoc />
+    public override bool IsTopMost
+    {
+        get => _isTopMost;
+        set
+        {
+            if (_isTopMost == value)
+                return;
+
+            _isTopMost = value;
+            PInvoke.SetWindowPos(
+                _hwnd,
+                value ? new HWND((void*)-1) : new HWND((void*)-2),
+                0,
+                0,
+                0,
+                0,
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE);
+        }
+    }
+
+    /// <inheritdoc />
+    public override double Opacity
+    {
+        get => _opacity;
+        set
+        {
+            double clamped = Math.Clamp(value, 0.0, 1.0);
+            if (_opacity.Equals(clamped))
+                return;
+
+            _opacity = clamped;
+            WINDOW_EX_STYLE exStyle = (WINDOW_EX_STYLE)PInvoke.GetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+            if (clamped < 1.0)
+            {
+                if ((exStyle & WINDOW_EX_STYLE.WS_EX_LAYERED) is 0)
+                    PInvoke.SetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, (int)(exStyle | WINDOW_EX_STYLE.WS_EX_LAYERED));
+
+                byte alpha = (byte)(clamped * 255);
+                PInvoke.SetLayeredWindowAttributes(_hwnd, default, alpha, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
+            }
+            else if ((exStyle & WINDOW_EX_STYLE.WS_EX_LAYERED) is not 0)
+            {
+                PInvoke.SetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, (int)(exStyle & ~WINDOW_EX_STYLE.WS_EX_LAYERED));
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public override Size MinSize
+    {
+        get => _minSize;
+        set => _minSize = value;
+    }
+
+    /// <inheritdoc />
+    public override Size MaxSize
+    {
+        get => _maxSize;
+        set => _maxSize = value;
+    }
+
+    /// <inheritdoc />
+    public override bool IsFullscreen
+    {
+        get => _isFullscreen;
+        set
+        {
+            if (_isFullscreen == value)
+                return;
+
+            _isFullscreen = value;
+            if (value)
+            {
+                _savedStyle = (WINDOW_STYLE)PInvoke.GetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE);
+                _savedPlacement.length = (uint)Unsafe.SizeOf<WINDOWPLACEMENT>();
+                if (PInvoke.GetWindowPlacement(_hwnd, ref _savedPlacement))
+                {
+                    HMONITOR monitor = PInvoke.MonitorFromWindow(_hwnd, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
+                    MONITORINFO monitorInfo = new() { cbSize = (uint)Unsafe.SizeOf<MONITORINFO>() };
+                    if (PInvoke.GetMonitorInfo(monitor, ref monitorInfo))
+                    {
+                        PInvoke.SetWindowLong(
+                            _hwnd,
+                            WINDOW_LONG_PTR_INDEX.GWL_STYLE,
+                            (int)((_savedStyle & ~WINDOW_STYLE.WS_OVERLAPPEDWINDOW) | WINDOW_STYLE.WS_POPUP));
+
+                        RECT rc = monitorInfo.rcMonitor;
+                        PInvoke.SetWindowPos(
+                            _hwnd,
+                            HWND.Null,
+                            rc.left,
+                            rc.top,
+                            rc.right - rc.left,
+                            rc.bottom - rc.top,
+                            SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
+                    }
+                }
+            }
+            else
+            {
+                WINDOW_STYLE restoredStyle = _isBorderless
+                    ? (_savedStyle & ~WINDOW_STYLE.WS_OVERLAPPEDWINDOW) | WINDOW_STYLE.WS_POPUP
+                    : (_savedStyle & ~WINDOW_STYLE.WS_POPUP) | WINDOW_STYLE.WS_OVERLAPPEDWINDOW;
+
+                PInvoke.SetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE, (int)restoredStyle);
+                PInvoke.SetWindowPlacement(_hwnd, in _savedPlacement);
+                PInvoke.SetWindowPos(
+                    _hwnd,
+                    HWND.Null,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+                    | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                    | SET_WINDOW_POS_FLAGS.SWP_NOZORDER
+                    | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER
+                    | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
+            }
+        }
+    }
 
     /// <inheritdoc />
     public override string Title
@@ -325,6 +490,21 @@ public sealed unsafe partial class Win32Window : Window
                 {
                     _lastState = currentState;
                     OnStateChanged(new(currentState));
+                }
+                return default;
+
+            case PInvoke.WM_GETMINMAXINFO:
+                if (lParam.Value is not 0)
+                {
+                    MINMAXINFO* minMaxInfo = (MINMAXINFO*)lParam.Value;
+                    if (_minSize.Width > 0)
+                        minMaxInfo->ptMinTrackSize.X = _minSize.Width;
+                    if (_minSize.Height > 0)
+                        minMaxInfo->ptMinTrackSize.Y = _minSize.Height;
+                    if (_maxSize.Width > 0)
+                        minMaxInfo->ptMaxTrackSize.X = _maxSize.Width;
+                    if (_maxSize.Height > 0)
+                        minMaxInfo->ptMaxTrackSize.Y = _maxSize.Height;
                 }
                 return default;
 

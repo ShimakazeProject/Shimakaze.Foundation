@@ -85,3 +85,16 @@ DragQueryPoint
 DragFinish
 HDROP
 WM_DROPFILES
+GetWindowLong
+SetWindowLong
+WINDOW_LONG_PTR_INDEX
+WINDOW_EX_STYLE
+SetLayeredWindowAttributes
+LAYERED_WINDOW_ATTRIBUTES_FLAGS
+WM_GETMINMAXINFO
+MINMAXINFO
+GetWindowPlacement
+SetWindowPlacement
+WINDOWPLACEMENT
+MonitorFromWindow
+MONITOR_FROM_FLAGS
