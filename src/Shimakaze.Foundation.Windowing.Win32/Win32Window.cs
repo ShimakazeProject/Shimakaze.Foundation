@@ -40,6 +40,7 @@ public sealed unsafe partial class Win32Window : Window
     private HICON _customIcon;
     private HCURSOR _customCursor;
     private Win32TsfManager? _tsfManager;
+    private bool _isImeEnabled = true;
 
     /// <summary>
     /// 初始化 <see cref="Win32Window"/> 类的新实例并创建底层 Win32 窗口。
@@ -458,6 +459,23 @@ public sealed unsafe partial class Win32Window : Window
     }
 
     /// <inheritdoc />
+    public override bool IsImeEnabled
+    {
+        get => _isImeEnabled;
+        set
+        {
+            if (_isImeEnabled == value)
+                return;
+
+            _isImeEnabled = value;
+            if (value)
+                _tsfManager?.OnSetFocus();
+            else
+                _tsfManager?.OnKillFocus();
+        }
+    }
+
+    /// <inheritdoc />
     public override void SetImePosition(Point position) => _tsfManager?.SetImePosition(position);
 
     /// <inheritdoc />
@@ -665,7 +683,8 @@ public sealed unsafe partial class Win32Window : Window
                 return default;
 
             case PInvoke.WM_SETFOCUS:
-                _tsfManager?.OnSetFocus();
+                if (_isImeEnabled)
+                    _tsfManager?.OnSetFocus();
                 return default;
 
             case PInvoke.WM_KILLFOCUS:
