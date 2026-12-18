@@ -76,7 +76,7 @@ public sealed class Dispatcher
     /// </summary>
     /// <param name="task">当方法返回 <see langword="true"/> 时，包含取出的任务；否则为 <see langword="null"/>。</param>
     /// <returns>如果成功取出任务则返回 <see langword="true"/>；否则返回 <see langword="false"/>。</returns>
-    public bool Dequeue([NotNullWhen(true)] out IDispatcherTask? task)
+    internal bool Dequeue([NotNullWhen(true)] out IDispatcherTask? task)
     {
         if (_highCount < HighPriorityThreshold && _high.TryDequeue(out task))
         {
