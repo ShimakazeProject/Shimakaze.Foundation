@@ -26,7 +26,13 @@ public sealed unsafe partial class WaylandWindow : Window
     private nint _xdgToplevel;
     private string _title;
     private Size _size;
+    private Size _minSize;
+    private Size _maxSize;
     private bool _isVisible;
+    private bool _isBorderless;
+    private bool _isTopMost;
+    private bool _isFullscreen;
+    private double _opacity = 1.0;
     private WindowState _state = WindowState.Normal;
 
     /// <summary>
@@ -151,6 +157,133 @@ public sealed unsafe partial class WaylandWindow : Window
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(value), value, null);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public override bool IsBorderless
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            return _isBorderless;
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            _isBorderless = value;
+        }
+    }
+
+    /// <inheritdoc />
+    public override bool IsTopMost
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            return _isTopMost;
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            _isTopMost = value;
+        }
+    }
+
+    /// <inheritdoc />
+    public override double Opacity
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            return _opacity;
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            _opacity = Math.Clamp(value, 0.0, 1.0);
+        }
+    }
+
+    /// <inheritdoc />
+    public override Size MinSize
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            return _minSize;
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            _minSize = value;
+            if (_xdgToplevel is not 0)
+            {
+                _ = WaylandClient.wl_proxy_marshal_flags(
+                    _xdgToplevel,
+                    8,
+                    null,
+                    WaylandClient.wl_proxy_get_version(_xdgToplevel),
+                    0,
+                    (nint)value.Width,
+                    (uint)value.Height);
+                _ = WaylandClient.wl_display_flush(_app.Display);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public override Size MaxSize
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            return _maxSize;
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            _maxSize = value;
+            if (_xdgToplevel is not 0)
+            {
+                _ = WaylandClient.wl_proxy_marshal_flags(
+                    _xdgToplevel,
+                    7,
+                    null,
+                    WaylandClient.wl_proxy_get_version(_xdgToplevel),
+                    0,
+                    (nint)value.Width,
+                    (uint)value.Height);
+                _ = WaylandClient.wl_display_flush(_app.Display);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public override bool IsFullscreen
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            return _isFullscreen;
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            if (_isFullscreen == value)
+                return;
+
+            _isFullscreen = value;
+            if (_xdgToplevel is not 0)
+            {
+                uint version = WaylandClient.wl_proxy_get_version(_xdgToplevel);
+                if (value)
+                    _ = WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 11, null, version, 0, 0);
+                else
+                    _ = WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 12, null, version, 0);
+
+                _ = WaylandClient.wl_display_flush(_app.Display);
             }
         }
     }
