@@ -35,6 +35,27 @@ public sealed unsafe partial class Win32Window : Window
     private Size _minSize;
     private Size _maxSize;
     private bool _isFullscreen;
+    private Win32SystemBackdrop _systemBackdrop = Win32SystemBackdrop.Auto;
+
+    /// <summary>
+    /// 获取或设置 Windows 11 窗口的系统背景材质（Win32 专有）。
+    /// </summary>
+    public Win32SystemBackdrop SystemBackdrop
+    {
+        get => _systemBackdrop;
+        set
+        {
+            _systemBackdrop = value;
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621))
+                return;
+
+            int backdrop = (int)value;
+            unsafe
+            {
+                _ = PInvoke.DwmSetWindowAttribute(_hwnd, (DWMWINDOWATTRIBUTE)38, &backdrop, sizeof(int));
+            }
+        }
+    }
     private WINDOWPLACEMENT _savedPlacement = new() { length = (uint)Unsafe.SizeOf<WINDOWPLACEMENT>() };
     private WINDOW_STYLE _savedStyle;
     private HICON _customIcon;
