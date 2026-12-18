@@ -13,6 +13,8 @@ namespace Shimakaze.Foundation.Windowing.Cocoa;
 public sealed unsafe partial class CocoaWindow : Window
 {
     private nint _handle;
+    private Size _minSize;
+    private Size _maxSize;
 
     /// <summary>
     /// 初始化 <see cref="CocoaWindow"/> 类的新实例并创建底层 <c>NSWindow</c>。
@@ -46,6 +48,99 @@ public sealed unsafe partial class CocoaWindow : Window
 
     /// <inheritdoc />
     public override nint Handle => _handle;
+
+    /// <inheritdoc />
+    public override bool IsBorderless
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            return (ObjC.CallNUInt(_handle, "styleMask") & (nuint)NSWindowStyleMask.Titled) is 0;
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            nuint current = ObjC.CallNUInt(_handle, "styleMask");
+            nuint fullscreen = current & (1 << 14);
+            nuint baseMask = value
+                ? 0
+                : (nuint)(NSWindowStyleMask.Titled | NSWindowStyleMask.Closable | NSWindowStyleMask.Miniaturizable | NSWindowStyleMask.Resizable);
+            ObjC.Call(_handle, "setStyleMask:", baseMask | fullscreen);
+        }
+    }
+
+    /// <inheritdoc />
+    public override bool IsTopMost
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            return ObjC.Call(_handle, "level") >= 3;
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            ObjC.Call(_handle, "setLevel:", (nint)(value ? 3 : 0));
+        }
+    }
+
+    /// <inheritdoc />
+    public override double Opacity
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            return ObjC.CallDouble(_handle, "alphaValue");
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            ObjC.Call(_handle, "setAlphaValue:", Math.Clamp(value, 0.0, 1.0));
+        }
+    }
+
+    /// <inheritdoc />
+    public override Size MinSize
+    {
+        get => _minSize;
+        set
+        {
+            EnsureNotDestroyed();
+            _minSize = value;
+            ObjC.Call(_handle, "setMinSize:", new CGSize(value.Width, value.Height));
+        }
+    }
+
+    /// <inheritdoc />
+    public override Size MaxSize
+    {
+        get => _maxSize;
+        set
+        {
+            EnsureNotDestroyed();
+            _maxSize = value;
+            CGSize cgSize = value is { Width: > 0, Height: > 0 }
+                ? new(value.Width, value.Height)
+                : new(double.MaxValue, double.MaxValue);
+            ObjC.Call(_handle, "setMaxSize:", cgSize);
+        }
+    }
+
+    /// <inheritdoc />
+    public override bool IsFullscreen
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            return (ObjC.CallNUInt(_handle, "styleMask") & (1 << 14)) is not 0;
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            if (value != IsFullscreen)
+                ObjC.Call(_handle, "toggleFullScreen:", 0);
+        }
+    }
 
     /// <inheritdoc />
     public override string Title

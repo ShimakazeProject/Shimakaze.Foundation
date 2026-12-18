@@ -52,6 +52,9 @@ internal static partial class ObjC
     public static nint Call(nint self, string sel, bool value)
         => objc_msgSend(self, sel_registerName(sel), value);
 
+    public static nint Call(nint self, string sel, double value)
+        => objc_msgSend(self, sel_registerName(sel), value);
+
     public static nint Call(nint self, string sel, CGPoint point)
         => objc_msgSend(self, sel_registerName(sel), point);
 
@@ -87,6 +90,9 @@ internal static partial class ObjC
 
     [LibraryImport(ObjCLib)]
     private static partial nint objc_msgSend(nint self, nint op, [MarshalAs(UnmanagedType.I1)] bool value);
+
+    [LibraryImport(ObjCLib, EntryPoint = "objc_msgSend")]
+    private static partial nint objc_msgSend(nint self, nint op, double value);
 
     [LibraryImport(ObjCLib)]
     private static partial nint objc_msgSend(nint self, nint op, CGPoint point);
