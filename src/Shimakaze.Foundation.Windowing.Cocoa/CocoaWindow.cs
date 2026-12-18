@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
 using Shimakaze.Foundation.Windowing.Cocoa.Native;
@@ -44,6 +45,83 @@ public sealed unsafe partial class CocoaWindow : Window
         ObjC.Call(_handle, "registerForDraggedTypes:", dragTypes);
 
         Title = title;
+    }
+
+    /// <inheritdoc />
+    public override void SetIcon(byte[] rgbaData, int width, int height)
+    {
+        EnsureNotDestroyed();
+        nint image = CreateNSImageFromRgba(rgbaData, width, height);
+        if (image is 0)
+            return;
+
+        nint app = AppKit.Call("NSApplication", "sharedApplication");
+        ObjC.Call(app, "setApplicationIconImage:", image);
+    }
+
+    /// <inheritdoc />
+    public override void SetCustomCursor(byte[] rgbaData, int width, int height, int hotX = 0, int hotY = 0)
+    {
+        EnsureNotDestroyed();
+        nint image = CreateNSImageFromRgba(rgbaData, width, height);
+        if (image is 0)
+            return;
+
+        nint cursor = ObjC.Call(
+            ObjC.Call(AppKit.GetClass("NSCursor"), "alloc"),
+            "initWithImage:hotSpot:",
+            image,
+            new CGPoint(hotX, hotY));
+
+        if (cursor is not 0)
+            ObjC.Call(cursor, "set");
+    }
+
+    private static nint CreateNSImageFromRgba(byte[] rgbaData, int width, int height)
+    {
+        if (rgbaData is not { Length: > 0 }
+            || width <= 0
+            || height <= 0)
+        {
+            return 0;
+        }
+
+        GCHandle handle = GCHandle.Alloc(rgbaData, GCHandleType.Pinned);
+        try
+        {
+            nint dataPtr = handle.AddrOfPinnedObject();
+            nint colorSpace = NSStringMarshaller.ConvertToUnmanaged("NSCalibratedRGBColorSpace");
+            nint rep = ObjC.CallBitmapRep(
+                ObjC.Call(AppKit.GetClass("NSBitmapImageRep"), "alloc"),
+                "initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:",
+                (nint)(&dataPtr),
+                width,
+                height,
+                8,
+                4,
+                true,
+                false,
+                colorSpace,
+                width * 4,
+                32);
+
+            if (rep is 0)
+                return 0;
+
+            nint image = ObjC.Call(
+                ObjC.Call(AppKit.GetClass("NSImage"), "alloc"),
+                "initWithSize:",
+                new CGSize(width, height));
+
+            if (image is not 0)
+                ObjC.Call(image, "addRepresentation:", rep);
+
+            return image;
+        }
+        finally
+        {
+            handle.Free();
+        }
     }
 
     /// <inheritdoc />

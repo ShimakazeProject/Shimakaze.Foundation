@@ -58,6 +58,36 @@ internal static partial class ObjC
     public static nint Call(nint self, string sel, CGPoint point)
         => objc_msgSend(self, sel_registerName(sel), point);
 
+    public static nint Call(nint self, string sel, nint a, CGPoint point)
+        => objc_msgSend(self, sel_registerName(sel), a, point);
+
+    public static nint CallBitmapRep(
+        nint self,
+        string sel,
+        nint planes,
+        nint width,
+        nint height,
+        nint bps,
+        nint spp,
+        bool hasAlpha,
+        bool isPlanar,
+        nint colorSpaceName,
+        nint bytesPerRow,
+        nint bitsPerPixel)
+        => objc_msgSend_bitmapRep(
+            self,
+            sel_registerName(sel),
+            planes,
+            width,
+            height,
+            bps,
+            spp,
+            hasAlpha,
+            isPlanar,
+            colorSpaceName,
+            bytesPerRow,
+            bitsPerPixel);
+
     public static nint Call(nint self, string sel, CGSize size)
         => objc_msgSend(self, sel_registerName(sel), size);
 
@@ -99,6 +129,24 @@ internal static partial class ObjC
 
     [LibraryImport(ObjCLib)]
     private static partial nint objc_msgSend(nint self, nint op, CGSize size);
+
+    [LibraryImport(ObjCLib, EntryPoint = "objc_msgSend")]
+    private static partial nint objc_msgSend(nint self, nint op, nint a, CGPoint point);
+
+    [LibraryImport(ObjCLib, EntryPoint = "objc_msgSend")]
+    private static partial nint objc_msgSend_bitmapRep(
+        nint self,
+        nint op,
+        nint planes,
+        nint width,
+        nint height,
+        nint bps,
+        nint spp,
+        [MarshalAs(UnmanagedType.I1)] bool hasAlpha,
+        [MarshalAs(UnmanagedType.I1)] bool isPlanar,
+        nint colorSpaceName,
+        nint bytesPerRow,
+        nint bitsPerPixel);
 
     [LibraryImport(ObjCLib)]
     private static partial void objc_msgSend(nint self, nint op, [MarshalUsing(typeof(NSStringMarshaller))] string value);
