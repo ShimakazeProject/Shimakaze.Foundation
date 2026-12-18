@@ -54,6 +54,11 @@ public abstract class Application : IDisposable
     public virtual IFileDialog? FileDialog => null;
 
     /// <summary>
+    /// 获取系统原生消息框服务。
+    /// </summary>
+    public virtual IMessageBox? MessageBox => null;
+
+    /// <summary>
     /// 初始化 <see cref="Application"/> 类的新实例，并将其注册为全局唯一实例。
     /// </summary>
     /// <param name="dispatcher">可选的调度器实例；为 <see langword="null"/> 时将创建新的 <see cref="Threading.Dispatcher"/>。</param>
