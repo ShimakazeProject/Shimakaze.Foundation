@@ -34,6 +34,10 @@ public sealed class XApplication : Application
     public override IMessageBox? MessageBox => _messageBox;
 
     /// <inheritdoc />
+    public override ITrayIcon? CreateTrayIcon()
+        => new XTrayIcon(this);
+
+    /// <inheritdoc />
     public override SystemTheme SystemTheme
     {
         get
