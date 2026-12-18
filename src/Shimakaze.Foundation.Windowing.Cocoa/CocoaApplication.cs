@@ -67,6 +67,20 @@ public sealed unsafe partial class CocoaApplication : Application
         ObjC.Call(_handle, "setActivationPolicy:", (nuint)0);
     }
 
+    /// <summary>
+    /// 向 <see cref="WindowingPlatform"/> 注册 Cocoa 后端。
+    /// </summary>
+    public static void Initialize()
+        => WindowingPlatform.Register(
+            "Cocoa",
+            OperatingSystem.IsMacOS,
+            static () => OperatingSystem.IsMacOS()
+                ? new CocoaApplication()
+                : throw new PlatformNotSupportedException());
+
+    /// <inheritdoc />
+    public override Window CreateWindow() => new CocoaWindow();
+
     /// <inheritdoc />
     public override void Run()
     {
@@ -306,7 +320,7 @@ public sealed unsafe partial class CocoaApplication : Application
         if (count <= 0)
             return [];
 
-        List<MonitorInfo> monitors = new((int)count);
+        List<MonitorInfo> monitors = [with((int)count)];
         for (int i = 0; i < (int)count; i++)
         {
             nint screen = ObjC.Call(screens, "objectAtIndex:", (nuint)i);

@@ -94,6 +94,20 @@ public sealed class XApplication : Application
         InputMethod = X11.XOpenIM(Display, 0, 0, 0);
     }
 
+    /// <summary>
+    /// 向 <see cref="WindowingPlatform"/> 注册 X11 后端。
+    /// </summary>
+    public static void Initialize()
+        => WindowingPlatform.Register(
+            "X11",
+            static () => OperatingSystem.IsLinux() && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")),
+            static () => OperatingSystem.IsLinux()
+                ? new XApplication()
+                : throw new PlatformNotSupportedException());
+
+    /// <inheritdoc />
+    public override Window CreateWindow() => new XWindow();
+
     /// <inheritdoc />
     public override void Run()
     {

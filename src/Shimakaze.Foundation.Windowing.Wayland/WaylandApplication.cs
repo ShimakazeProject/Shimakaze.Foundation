@@ -127,6 +127,20 @@ public sealed unsafe class WaylandApplication : Application
     /// <inheritdoc />
     public override IClipboard? Clipboard => _clipboard;
 
+    /// <summary>
+    /// 向 <see cref="WindowingPlatform"/> 注册 Wayland 后端。
+    /// </summary>
+    public static void Initialize()
+        => WindowingPlatform.Register(
+            "Wayland",
+            static () => OperatingSystem.IsLinux() && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")),
+            static () => OperatingSystem.IsLinux()
+                ? new WaylandApplication()
+                : throw new PlatformNotSupportedException());
+
+    /// <inheritdoc />
+    public override Window CreateWindow() => new WaylandWindow();
+
     /// <inheritdoc />
     public override void Run()
     {
@@ -287,7 +301,7 @@ public sealed unsafe class WaylandApplication : Application
         if (Display is not 0)
             _ = WaylandClient.wl_display_roundtrip(Display);
 
-        List<MonitorInfo> monitors = new(_outputOrder.Count);
+        List<MonitorInfo> monitors = [with(_outputOrder.Count)];
         for (int i = 0; i < _outputOrder.Count; i++)
         {
             nint handle = _outputOrder[i];

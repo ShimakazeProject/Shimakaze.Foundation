@@ -144,6 +144,25 @@ public abstract class Application : IDisposable
     /// <summary>
     /// 启动应用程序主循环并开始处理消息与窗口事件。
     /// </summary>
+    /// <summary>
+    /// 根据当前运行环境自动创建匹配的 <see cref="Application"/> 实例。
+    /// </summary>
+    /// <returns>
+    /// 新创建的 <see cref="Application"/> 实例。
+    /// </returns>
+    public static Application Create() => WindowingPlatform.CreateApplication();
+
+    /// <summary>
+    /// 创建一个新的平台窗口实例。
+    /// </summary>
+    /// <returns>
+    /// 新创建的 <see cref="Window"/> 实例。
+    /// </returns>
+    public abstract Window CreateWindow();
+
+    /// <summary>
+    /// 运行应用程序主消息循环。
+    /// </summary>
     public abstract void Run();
 
     /// <summary>

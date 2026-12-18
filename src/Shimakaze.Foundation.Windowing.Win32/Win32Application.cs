@@ -72,6 +72,20 @@ public sealed class Win32Application : Application
         return monitors;
     }
 
+    /// <summary>
+    /// 向 <see cref="WindowingPlatform"/> 注册 Win32 后端。
+    /// </summary>
+    public static void Initialize()
+        => WindowingPlatform.Register(
+            "Win32",
+            OperatingSystem.IsWindows,
+            static () => OperatingSystem.IsWindowsVersionAtLeast(5, 1, 2600)
+                ? new Win32Application()
+                : throw new PlatformNotSupportedException());
+
+    /// <inheritdoc />
+    public override Window CreateWindow() => new Win32Window();
+
     /// <inheritdoc />
     public override void Run()
     {
@@ -125,6 +139,9 @@ public sealed class Win32Application : Application
             winModifiers |= HOT_KEY_MODIFIERS.MOD_SHIFT;
         if ((modifiers & KeyModifiers.Super) is not 0)
             winModifiers |= HOT_KEY_MODIFIERS.MOD_WIN;
+
+        if (!OperatingSystem.IsWindowsVersionAtLeast(6, 0, 6000))
+            return false;
 
         uint vk = (uint)key;
         if (!PInvoke.RegisterHotKey(HWND.Null, id, winModifiers, vk))
