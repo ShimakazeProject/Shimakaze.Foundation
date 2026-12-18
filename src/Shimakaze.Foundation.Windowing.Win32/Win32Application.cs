@@ -73,6 +73,19 @@ public sealed class Win32Application : Application
     }
 
     /// <summary>
+    /// 初始化 <see cref="Win32Application"/> 类的新实例。
+    /// </summary>
+    public Win32Application()
+    {
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 15063))
+            _ = PInvoke.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        else if (OperatingSystem.IsWindowsVersionAtLeast(8, 1))
+            _ = PInvoke.SetProcessDpiAwareness(PROCESS_DPI_AWARENESS.PROCESS_PER_MONITOR_DPI_AWARE);
+        else if (OperatingSystem.IsWindowsVersionAtLeast(6, 0, 6000))
+            _ = PInvoke.SetProcessDPIAware();
+    }
+
+    /// <summary>
     /// 向 <see cref="WindowingPlatform"/> 注册 Win32 后端。
     /// </summary>
     public static void Initialize()

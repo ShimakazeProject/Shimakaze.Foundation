@@ -15,6 +15,8 @@ using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Dwm;
 using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.UI.Input;
+using Windows.Win32.UI.Input.Ime;
+using Windows.Win32.UI.Input.KeyboardAndMouse;
 using Windows.Win32.UI.Shell;
 using Windows.Win32.UI.WindowsAndMessaging;
 
@@ -35,17 +37,17 @@ public sealed unsafe partial class Win32Window : Window
     private Size _minSize;
     private Size _maxSize;
     private bool _isFullscreen;
-    private Win32SystemBackdrop _systemBackdrop = Win32SystemBackdrop.Auto;
+    private bool _isMouseInside;
 
     /// <summary>
     /// 获取或设置 Windows 11 窗口的系统背景材质（Win32 专有）。
     /// </summary>
     public Win32SystemBackdrop SystemBackdrop
     {
-        get => _systemBackdrop;
+        get;
         set
         {
-            _systemBackdrop = value;
+            field = value;
             if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621))
                 return;
 
@@ -55,7 +57,7 @@ public sealed unsafe partial class Win32Window : Window
                 _ = PInvoke.DwmSetWindowAttribute(_hwnd, (DWMWINDOWATTRIBUTE)38, &backdrop, sizeof(int));
             }
         }
-    }
+    } = Win32SystemBackdrop.Auto;
     private WINDOWPLACEMENT _savedPlacement = new() { length = (uint)Unsafe.SizeOf<WINDOWPLACEMENT>() };
     private WINDOW_STYLE _savedStyle;
     private HICON _customIcon;
@@ -490,9 +492,15 @@ public sealed unsafe partial class Win32Window : Window
 
             _isImeEnabled = value;
             if (value)
+            {
+                _ = PInvoke.ImmAssociateContextEx(_hwnd, HIMC.Null, 0x0010u); // IACE_DEFAULT
                 _tsfManager?.OnSetFocus();
+            }
             else
+            {
                 _tsfManager?.OnKillFocus();
+                _ = PInvoke.ImmAssociateContextEx(_hwnd, HIMC.Null, 0u);
+            }
         }
     }
 
@@ -704,12 +712,24 @@ public sealed unsafe partial class Win32Window : Window
                 return default;
 
             case PInvoke.WM_SETFOCUS:
+                OnGotFocus(EventArgs.Empty);
                 if (_isImeEnabled)
                     _tsfManager?.OnSetFocus();
                 return default;
 
             case PInvoke.WM_KILLFOCUS:
+                OnLostFocus(EventArgs.Empty);
                 _tsfManager?.OnKillFocus();
+                return default;
+
+            case PInvoke.WM_MOUSELEAVE:
+                _isMouseInside = false;
+                OnMouseLeave(EventArgs.Empty);
+                return default;
+
+            case PInvoke.WM_DPICHANGED:
+                uint newDpi = (uint)(wParam.Value & 0xFFFF);
+                OnDpiChanged(new(newDpi / 96.0f));
                 return default;
 
             case PInvoke.WM_SETCURSOR:
@@ -747,6 +767,19 @@ public sealed unsafe partial class Win32Window : Window
                 return default;
 
             case PInvoke.WM_MOUSEMOVE:
+                if (!_isMouseInside)
+                {
+                    _isMouseInside = true;
+                    TRACKMOUSEEVENT tme = new()
+                    {
+                        cbSize = (uint)Unsafe.SizeOf<TRACKMOUSEEVENT>(),
+                        dwFlags = TRACKMOUSEEVENT_FLAGS.TME_LEAVE,
+                        hwndTrack = _hwnd,
+                    };
+                    _ = PInvoke.TrackMouseEvent(ref tme);
+                    OnMouseEnter(EventArgs.Empty);
+                }
+
                 if (_inputMode is InputMode.Standard)
                     OnMouseMove(new(GetMousePosition(lParam), Win32Input.GetModifiers()));
                 return default;
