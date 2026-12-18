@@ -40,6 +40,7 @@ public sealed unsafe class WaylandApplication : Application
     internal nint Pointer { get; private set; }
     internal nint Keyboard { get; private set; }
     internal nint DataDeviceManager { get; private set; }
+    internal nint Shm { get; private set; }
     internal uint LastSerial { get; private set; }
 
     private readonly WaylandClipboard _clipboard;
@@ -331,6 +332,19 @@ public sealed unsafe class WaylandApplication : Application
                 name,
                 "wl_data_device_manager",
                 Math.Min(version, 3u),
+                0);
+        }
+        else if (ifaceName is "wl_shm")
+        {
+            app.Shm = WaylandClient.wl_proxy_marshal_flags(
+                registry,
+                0,
+                WaylandInterfaces.WlShm,
+                Math.Min(version, 1u),
+                0,
+                name,
+                "wl_shm",
+                Math.Min(version, 1u),
                 0);
         }
         else if (ifaceName is "wl_output")

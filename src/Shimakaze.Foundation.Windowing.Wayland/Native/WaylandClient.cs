@@ -73,6 +73,18 @@ internal static unsafe partial class WaylandClient
 
     [LibraryImport(WaylandLib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, uint arg0, string arg1);
+
+    [LibraryImport(WaylandLib)]
+    internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, uint arg0, nint arg1, int arg2, int arg3);
+
+    [LibraryImport(WaylandLib)]
+    internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, int arg0, int arg1, int arg2, int arg3, uint arg4);
+
+    [LibraryImport(WaylandLib)]
+    internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, nint arg0, int arg1, int arg2);
+
+    [LibraryImport(WaylandLib)]
+    internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, int arg0, int arg1, int arg2, int arg3);
 }
 
 internal static unsafe class WaylandInterfaces
@@ -91,6 +103,9 @@ internal static unsafe class WaylandInterfaces
     public static readonly WaylandClient.WlInterface* WlDataSource = CreateInterface("wl_data_source", 3);
     public static readonly WaylandClient.WlInterface* WlDataOffer = CreateInterface("wl_data_offer", 3);
     public static readonly WaylandClient.WlInterface* WlOutput = CreateInterface("wl_output", 4);
+    public static readonly WaylandClient.WlInterface* WlShm = CreateInterface("wl_shm", 1);
+    public static readonly WaylandClient.WlInterface* WlShmPool = CreateInterface("wl_shm_pool", 1);
+    public static readonly WaylandClient.WlInterface* WlBuffer = CreateInterface("wl_buffer", 1);
 
     private static WaylandClient.WlInterface* CreateInterface(string name, int version)
     {

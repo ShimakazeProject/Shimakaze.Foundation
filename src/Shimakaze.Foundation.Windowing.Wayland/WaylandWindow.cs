@@ -24,6 +24,9 @@ public sealed unsafe partial class WaylandWindow : Window
     private nint _surface;
     private nint _xdgSurface;
     private nint _xdgToplevel;
+    private nint _cursorSurface;
+    private nint _cursorPool;
+    private nint _cursorBuffer;
     private string _title;
     private Size _size;
     private Size _minSize;
@@ -218,7 +221,9 @@ public sealed unsafe partial class WaylandWindow : Window
         {
             EnsureNotDestroyed();
             _minSize = value;
-            if (_xdgToplevel is not 0)
+            DestroyCustomCursor();
+
+        if (_xdgToplevel is not 0)
             {
                 _ = WaylandClient.wl_proxy_marshal_flags(
                     _xdgToplevel,
@@ -245,7 +250,9 @@ public sealed unsafe partial class WaylandWindow : Window
         {
             EnsureNotDestroyed();
             _maxSize = value;
-            if (_xdgToplevel is not 0)
+            DestroyCustomCursor();
+
+        if (_xdgToplevel is not 0)
             {
                 _ = WaylandClient.wl_proxy_marshal_flags(
                     _xdgToplevel,
@@ -275,7 +282,9 @@ public sealed unsafe partial class WaylandWindow : Window
                 return;
 
             _isFullscreen = value;
-            if (_xdgToplevel is not 0)
+            DestroyCustomCursor();
+
+        if (_xdgToplevel is not 0)
             {
                 uint version = WaylandClient.wl_proxy_get_version(_xdgToplevel);
                 if (value)
@@ -286,6 +295,126 @@ public sealed unsafe partial class WaylandWindow : Window
                 _ = WaylandClient.wl_display_flush(_app.Display);
             }
         }
+    }
+
+    /// <inheritdoc />
+    public override void SetIcon(byte[]? rgbaData, int width, int height)
+    {
+    }
+
+    /// <inheritdoc />
+    public override void SetCustomCursor(byte[]? rgbaData, int width, int height, int hotX = 0, int hotY = 0)
+    {
+        EnsureNotDestroyed();
+        DestroyCustomCursor();
+
+        if (rgbaData is null || width <= 0 || height <= 0)
+        {
+            if (_app.Pointer is not 0)
+            {
+                _ = WaylandClient.wl_proxy_marshal_flags(
+                    _app.Pointer,
+                    0,
+                    null,
+                    WaylandClient.wl_proxy_get_version(_app.Pointer),
+                    0,
+                    _app.LastSerial,
+                    0,
+                    0,
+                    0);
+                _ = WaylandClient.wl_display_flush(_app.Display);
+            }
+
+            return;
+        }
+
+        if (_app.Compositor is 0 || _app.Shm is 0 || _app.Pointer is 0)
+            return;
+
+        int stride = width * 4;
+        int size = stride * height;
+        if (rgbaData.Length < size)
+            return;
+
+        int fd = memfd_create("shimakaze_cursor", 0);
+        if (fd < 0)
+            return;
+
+        if (ftruncate(fd, size) is not 0)
+        {
+            _ = close(fd);
+            return;
+        }
+
+        nint mapped = mmap(0, (nuint)size, 3, 1, fd, 0);
+        if (mapped == -1)
+        {
+            _ = close(fd);
+            return;
+        }
+
+        byte* dst = (byte*)mapped;
+        for (int i = 0; i < size; i += 4)
+        {
+            dst[i] = rgbaData[i + 2];
+            dst[i + 1] = rgbaData[i + 1];
+            dst[i + 2] = rgbaData[i];
+            dst[i + 3] = rgbaData[i + 3];
+        }
+
+        _ = munmap(mapped, (nuint)size);
+
+        _cursorPool = WaylandClient.wl_proxy_marshal_flags(
+            _app.Shm,
+            0,
+            WaylandInterfaces.WlShmPool,
+            WaylandClient.wl_proxy_get_version(_app.Shm),
+            0,
+            (nint)fd,
+            (uint)size);
+        _ = close(fd);
+        if (_cursorPool is 0)
+            return;
+
+        _cursorBuffer = WaylandClient.wl_proxy_marshal_flags(
+            _cursorPool,
+            0,
+            WaylandInterfaces.WlBuffer,
+            WaylandClient.wl_proxy_get_version(_cursorPool),
+            0,
+            0,
+            width,
+            height,
+            stride,
+            0);
+        _cursorSurface = WaylandClient.wl_proxy_marshal_flags(
+            _app.Compositor,
+            0,
+            WaylandInterfaces.WlSurface,
+            WaylandClient.wl_proxy_get_version(_app.Compositor),
+            0);
+        if (_cursorBuffer is 0 || _cursorSurface is 0)
+        {
+            DestroyCustomCursor();
+            return;
+        }
+
+        uint surfaceVersion = WaylandClient.wl_proxy_get_version(_cursorSurface);
+        _ = WaylandClient.wl_proxy_marshal_flags(_cursorSurface, 1, null, surfaceVersion, 0, _cursorBuffer, 0, 0);
+        _ = WaylandClient.wl_proxy_marshal_flags(_cursorSurface, 2, null, surfaceVersion, 0, 0, 0, width, height);
+        _ = WaylandClient.wl_proxy_marshal_flags(_cursorSurface, 6, null, surfaceVersion, 0);
+
+        _ = WaylandClient.wl_proxy_marshal_flags(
+            _app.Pointer,
+            0,
+            null,
+            WaylandClient.wl_proxy_get_version(_app.Pointer),
+            0,
+            _app.LastSerial,
+            _cursorSurface,
+            hotX,
+            hotY);
+        _ = WaylandClient.wl_display_flush(_app.Display);
     }
 
     /// <inheritdoc />
@@ -346,6 +475,8 @@ public sealed unsafe partial class WaylandWindow : Window
     /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
+        DestroyCustomCursor();
+
         if (_xdgToplevel is not 0)
         {
             _ = WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 0, null, WaylandClient.wl_proxy_get_version(_xdgToplevel), WaylandClient.WlMarshalFlagDestroy);
@@ -375,6 +506,42 @@ public sealed unsafe partial class WaylandWindow : Window
 
         base.Dispose(disposing);
     }
+
+    private void DestroyCustomCursor()
+    {
+        if (_cursorBuffer is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(_cursorBuffer);
+            _cursorBuffer = 0;
+        }
+
+        if (_cursorPool is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(_cursorPool);
+            _cursorPool = 0;
+        }
+
+        if (_cursorSurface is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(_cursorSurface);
+            _cursorSurface = 0;
+        }
+    }
+
+    [LibraryImport("libc", EntryPoint = "memfd_create", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int memfd_create(string name, uint flags);
+
+    [LibraryImport("libc", EntryPoint = "ftruncate")]
+    private static partial int ftruncate(int fd, nint length);
+
+    [LibraryImport("libc", EntryPoint = "mmap")]
+    private static partial nint mmap(nint addr, nuint length, int prot, int flags, int fd, nint offset);
+
+    [LibraryImport("libc", EntryPoint = "munmap")]
+    private static partial int munmap(nint addr, nuint length);
+
+    [LibraryImport("libc", EntryPoint = "close")]
+    private static partial int close(int fd);
 
     private void CommitSurface()
     {
