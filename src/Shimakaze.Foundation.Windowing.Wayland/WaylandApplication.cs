@@ -209,6 +209,12 @@ public sealed unsafe class WaylandApplication : Application
     public override ITrayIcon? CreateTrayIcon() => null;
 
     /// <inheritdoc />
+    public override bool RegisterHotkey(int id, Key key, KeyModifiers modifiers) => false;
+
+    /// <inheritdoc />
+    public override bool UnregisterHotkey(int id) => false;
+
+    /// <inheritdoc />
     public override SystemTheme SystemTheme
     {
         get
