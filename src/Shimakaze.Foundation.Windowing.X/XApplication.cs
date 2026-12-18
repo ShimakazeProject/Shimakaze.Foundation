@@ -15,7 +15,11 @@ namespace Shimakaze.Foundation.Windowing.X;
 public sealed class XApplication : Application
 {
     private readonly CancellationTokenSource _cancellationTokenSource = new();
+    private readonly XClipboard _clipboard;
     internal readonly ConcurrentDictionary<nuint, XWindow> Windows = new();
+
+    /// <inheritdoc />
+    public override IClipboard? Clipboard => _clipboard;
 
     /// <summary>
     /// 获取当前应用程序关联的 X11 Display 句柄。
@@ -33,6 +37,8 @@ public sealed class XApplication : Application
         Display = X11.XOpenDisplay(null);
         if (Display is 0)
             throw new InvalidOperationException("无法连接到 X11 显示服务器。");
+
+        _clipboard = new(this);
     }
 
     /// <inheritdoc />
@@ -53,7 +59,9 @@ public sealed class XApplication : Application
             {
                 worked = true;
                 _ = X11.XNextEvent(Display, out var xevent);
-                if (Windows.TryGetValue(xevent.Any.Window, out var window))
+                if (xevent.Type is X11.SelectionRequest)
+                    _clipboard.ProcessSelectionRequest(in xevent.SelectionRequest);
+                else if (Windows.TryGetValue(xevent.Any.Window, out var window))
                     window.ProcessEvent(in xevent);
             }
 
@@ -70,7 +78,10 @@ public sealed class XApplication : Application
     protected override void Dispose(bool disposing)
     {
         if (disposing)
+        {
+            _clipboard.Dispose();
             _cancellationTokenSource.Dispose();
+        }
 
         if (Display is not 0)
         {

@@ -16,6 +16,12 @@ internal static unsafe partial class X11
     public const int DestroyNotify = 17;
     public const int MapNotify = 19;
     public const int UnmapNotify = 18;
+    public const int SelectionRequest = 30;
+    public const int SelectionNotify = 31;
+
+    public const nuint XA_ATOM = 4;
+    public const nuint XA_STRING = 31;
+    public const int PropModeReplace = 0;
 
     public const long KeyPressMask = 1L << 0;
     public const long KeyReleaseMask = 1L << 1;
@@ -59,7 +65,38 @@ internal static unsafe partial class X11
         [FieldOffset(0)] public XMotionEvent Motion;
         [FieldOffset(0)] public XConfigureEvent Configure;
         [FieldOffset(0)] public XClientMessageEvent ClientMessageEvent;
+        [FieldOffset(0)] public XSelectionRequestEvent SelectionRequest;
+        [FieldOffset(0)] public XSelectionEvent Selection;
         [FieldOffset(0)] public XAnyEvent Any;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XSelectionRequestEvent
+    {
+        public int Type;
+        public nuint Serial;
+        public int SendEvent;
+        public nint Display;
+        public nuint Owner;
+        public nuint Requestor;
+        public nuint Selection;
+        public nuint Target;
+        public nuint Property;
+        public nuint Time;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XSelectionEvent
+    {
+        public int Type;
+        public nuint Serial;
+        public int SendEvent;
+        public nint Display;
+        public nuint Requestor;
+        public nuint Selection;
+        public nuint Target;
+        public nuint Property;
+        public nuint Time;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -242,4 +279,38 @@ internal static unsafe partial class X11
 
     [LibraryImport(X11Lib)]
     internal static partial nuint XLookupKeysym(ref XKeyEvent key_event, int index);
+
+    [LibraryImport(X11Lib)]
+    internal static partial nuint XDefaultRootWindow(nint display);
+
+    [LibraryImport(X11Lib)]
+    internal static partial nuint XGetSelectionOwner(nint display, nuint selection);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XSetSelectionOwner(nint display, nuint selection, nuint owner, nuint time);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XConvertSelection(nint display, nuint selection, nuint target, nuint property, nuint requestor, nuint time);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XChangeProperty(nint display, nuint w, nuint property, nuint type, int format, int mode, byte* data, int nelements);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XGetWindowProperty(
+        nint display,
+        nuint w,
+        nuint property,
+        long long_offset,
+        long long_length,
+        [MarshalAs(UnmanagedType.Bool)] bool delete,
+        nuint req_type,
+        out nuint actual_type_return,
+        out int actual_format_return,
+        out nuint nitems_return,
+        out nuint bytes_after_return,
+        out nint prop_return);
+
+    [LibraryImport(X11Lib)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool XCheckTypedWindowEvent(nint display, nuint w, int event_type, out XEvent event_return);
 }
