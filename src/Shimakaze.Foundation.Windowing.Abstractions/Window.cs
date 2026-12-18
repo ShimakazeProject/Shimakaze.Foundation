@@ -152,6 +152,36 @@ public abstract class Window : IDisposable
     public event EventHandler<FileDropEventArgs>? FileDrop;
 
     /// <summary>
+    /// 获取或设置一个值，指示窗口是否为无边框模式。
+    /// </summary>
+    public virtual bool IsBorderless { get; set; }
+
+    /// <summary>
+    /// 获取或设置一个值，指示窗口是否始终置于其他窗口之上。
+    /// </summary>
+    public virtual bool IsTopMost { get; set; }
+
+    /// <summary>
+    /// 获取或设置窗口的不透明度（0.0 到 1.0）。
+    /// </summary>
+    public virtual double Opacity { get; set; } = 1.0;
+
+    /// <summary>
+    /// 获取或设置窗口的最小尺寸（0 表示不限制）。
+    /// </summary>
+    public virtual Size MinSize { get; set; }
+
+    /// <summary>
+    /// 获取或设置窗口的最大尺寸（0 表示不限制）。
+    /// </summary>
+    public virtual Size MaxSize { get; set; }
+
+    /// <summary>
+    /// 获取或设置一个值，指示窗口是否处于全屏模式。
+    /// </summary>
+    public virtual bool IsFullscreen { get; set; }
+
+    /// <summary>
     /// 引发 <see cref="FileDrop"/> 事件。
     /// </summary>
     /// <param name="e">
