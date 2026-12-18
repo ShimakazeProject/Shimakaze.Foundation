@@ -28,6 +28,9 @@ internal static partial class ObjC
     public static double CallDouble(nint self, string sel)
         => objc_msgSend_double(self, sel_registerName(sel));
 
+    public static CGRect CallRect(nint self, string sel)
+        => objc_msgSend_rect(self, sel_registerName(sel));
+
     public static CGPoint CallCGPoint(nint self, string sel)
         => objc_msgSend_cgpoint(self, sel_registerName(sel));
 
@@ -123,6 +126,9 @@ internal static partial class ObjC
 
     [LibraryImport(ObjCLib, EntryPoint = "objc_msgSend")]
     private static partial double objc_msgSend_double(nint self, nint op);
+
+    [LibraryImport(ObjCLib, EntryPoint = "objc_msgSend")]
+    private static partial CGRect objc_msgSend_rect(nint self, nint op);
 
     [LibraryImport(ObjCLib, EntryPoint = "objc_msgSend")]
     private static partial CGPoint objc_msgSend_cgpoint(nint self, nint op);

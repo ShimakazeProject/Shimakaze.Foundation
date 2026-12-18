@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Runtime.Versioning;
 
 using Shimakaze.Foundation.Windowing.Cocoa.Native;
@@ -38,4 +39,42 @@ public sealed class CocoaApplication : Application
     /// <inheritdoc />
     public override void Shutdown()
         => ObjC.Call(_handle, "terminate:", _handle);
+
+    /// <inheritdoc />
+    public override IReadOnlyList<MonitorInfo> GetMonitors()
+    {
+        nint screens = AppKit.Call("NSScreen", "screens");
+        if (screens is 0)
+            return [];
+
+        nint count = ObjC.Call(screens, "count");
+        if (count <= 0)
+            return [];
+
+        List<MonitorInfo> monitors = new((int)count);
+        for (int i = 0; i < (int)count; i++)
+        {
+            nint screen = ObjC.Call(screens, "objectAtIndex:", (nuint)i);
+            if (screen is 0)
+                continue;
+
+            CGRect frame = ObjC.CallRect(screen, "frame");
+            CGRect visibleFrame = ObjC.CallRect(screen, "visibleFrame");
+            double scaleFactor = ObjC.CallDouble(screen, "backingScaleFactor");
+            nint nsName = ObjC.Call(screen, "localizedName");
+            string name = NSStringMarshaller.ConvertToManaged(nsName) ?? string.Empty;
+
+            monitors.Add(new()
+            {
+                Handle = screen,
+                Name = name,
+                Bounds = new((int)frame.Origin.X, (int)frame.Origin.Y, (int)frame.Size.Width, (int)frame.Size.Height),
+                WorkingArea = new((int)visibleFrame.Origin.X, (int)visibleFrame.Origin.Y, (int)visibleFrame.Size.Width, (int)visibleFrame.Size.Height),
+                ScaleFactor = scaleFactor,
+                IsPrimary = i is 0
+            });
+        }
+
+        return monitors;
+    }
 }
