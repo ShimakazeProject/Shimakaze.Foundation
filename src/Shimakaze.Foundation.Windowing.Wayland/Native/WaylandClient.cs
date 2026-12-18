@@ -106,6 +106,8 @@ internal static unsafe class WaylandInterfaces
     public static readonly WaylandClient.WlInterface* WlShm = CreateInterface("wl_shm", 1);
     public static readonly WaylandClient.WlInterface* WlShmPool = CreateInterface("wl_shm_pool", 1);
     public static readonly WaylandClient.WlInterface* WlBuffer = CreateInterface("wl_buffer", 1);
+    public static readonly WaylandClient.WlInterface* ZwpTextInputManagerV3 = CreateInterface("zwp_text_input_manager_v3", 1);
+    public static readonly WaylandClient.WlInterface* ZwpTextInputV3 = CreateInterface("zwp_text_input_v3", 1);
 
     private static WaylandClient.WlInterface* CreateInterface(string name, int version)
     {

@@ -418,6 +418,13 @@ public sealed unsafe partial class WaylandWindow : Window
     }
 
     /// <inheritdoc />
+    public override void SetImePosition(Point position)
+    {
+        EnsureNotDestroyed();
+        _app.SetImeCursorRectangle(position.X, position.Y, 1, 20);
+    }
+
+    /// <inheritdoc />
     public override void Show()
     {
         EnsureNotDestroyed();
@@ -564,6 +571,10 @@ public sealed unsafe partial class WaylandWindow : Window
     internal void RaiseMouseUp(MouseButtonEventArgs e) => OnMouseUp(e);
     internal void RaiseMouseMove(MouseMoveEventArgs e) => OnMouseMove(e);
     internal void RaiseMouseWheel(MouseWheelEventArgs e) => OnMouseWheel(e);
+    internal void RaiseTextInput(TextInputEventArgs e) => OnTextInput(e);
+    internal void RaiseImeCompositionStart() => OnImeCompositionStart();
+    internal void RaiseImeCompositionUpdate(string text, int cursorPosition) => OnImeCompositionUpdate(new(text, cursorPosition));
+    internal void RaiseImeCompositionEnd() => OnImeCompositionEnd();
     internal void RaiseFileDrop(IReadOnlyList<string> files, Point location) => OnFileDrop(new(files, location));
 
     private void EnsureNotDestroyed()

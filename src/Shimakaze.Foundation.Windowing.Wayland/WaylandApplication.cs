@@ -28,6 +28,7 @@ public sealed unsafe class WaylandApplication : Application
     private readonly nint* _pointerListener;
     private readonly nint* _keyboardListener;
     private readonly nint* _outputListener;
+    private readonly nint* _textInputListener;
     private readonly Dictionary<nint, WaylandOutputState> _outputs = [];
     private readonly List<nint> _outputOrder = [];
 
@@ -41,6 +42,8 @@ public sealed unsafe class WaylandApplication : Application
     internal nint Keyboard { get; private set; }
     internal nint DataDeviceManager { get; private set; }
     internal nint Shm { get; private set; }
+    internal nint TextInputManager { get; private set; }
+    internal nint TextInput { get; private set; }
     internal uint LastSerial { get; private set; }
 
     private readonly WaylandClipboard _clipboard;
@@ -48,6 +51,11 @@ public sealed unsafe class WaylandApplication : Application
     private readonly WaylandMessageBox _messageBox = new();
     private WaylandWindow? _pointerWindow;
     private WaylandWindow? _keyboardWindow;
+    private WaylandWindow? _imeWindow;
+    private bool _imeComposing;
+    private string? _pendingPreeditText;
+    private int _pendingPreeditCursor;
+    private string? _pendingCommitText;
     private Point _pointerPosition;
     private KeyModifiers _modifiers;
 
@@ -104,6 +112,14 @@ public sealed unsafe class WaylandApplication : Application
         _outputListener[3] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, int, void>)&OnOutputScale;
         _outputListener[4] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte*, void>)&OnOutputName;
         _outputListener[5] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte*, void>)&OnOutputDescription;
+
+        _textInputListener = (nint*)NativeMemory.AllocZeroed((nuint)(6 * sizeof(nint)));
+        _textInputListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&OnTextInputEnter;
+        _textInputListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&OnTextInputLeave;
+        _textInputListener[2] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte*, int, int, void>)&OnTextInputPreeditString;
+        _textInputListener[3] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte*, void>)&OnTextInputCommitString;
+        _textInputListener[4] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, void>)&OnTextInputDeleteSurroundingText;
+        _textInputListener[5] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, void>)&OnTextInputDone;
 
         _ = WaylandClient.wl_display_roundtrip(Display);
         _clipboard = new(this);
@@ -174,6 +190,18 @@ public sealed unsafe class WaylandApplication : Application
         _outputs.Clear();
         _outputOrder.Clear();
 
+        if (TextInput is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(TextInput);
+            TextInput = 0;
+        }
+
+        if (TextInputManager is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(TextInputManager);
+            TextInputManager = 0;
+        }
+
         if (Registry is not 0)
         {
             WaylandClient.wl_proxy_destroy(Registry);
@@ -192,6 +220,7 @@ public sealed unsafe class WaylandApplication : Application
         NativeMemory.Free(_pointerListener);
         NativeMemory.Free(_keyboardListener);
         NativeMemory.Free(_outputListener);
+        NativeMemory.Free(_textInputListener);
 
         if (_selfHandle.IsAllocated)
             _selfHandle.Free();
@@ -329,6 +358,7 @@ public sealed unsafe class WaylandApplication : Application
                 Math.Min(version, 5u),
                 0);
             _ = WaylandClient.wl_proxy_add_listener(app.Seat, app._seatListener, data);
+            app.EnsureTextInput();
         }
         else if (ifaceName is "wl_data_device_manager")
         {
@@ -355,6 +385,20 @@ public sealed unsafe class WaylandApplication : Application
                 "wl_shm",
                 Math.Min(version, 1u),
                 0);
+        }
+        else if (ifaceName is "zwp_text_input_manager_v3")
+        {
+            app.TextInputManager = WaylandClient.wl_proxy_marshal_flags(
+                registry,
+                0,
+                WaylandInterfaces.ZwpTextInputManagerV3,
+                Math.Min(version, 1u),
+                0,
+                name,
+                "zwp_text_input_manager_v3",
+                Math.Min(version, 1u),
+                0);
+            app.EnsureTextInput();
         }
         else if (ifaceName is "wl_output")
         {
@@ -393,6 +437,125 @@ public sealed unsafe class WaylandApplication : Application
                 WaylandClient.wl_proxy_destroy(handle);
             }
         }
+    }
+
+    internal void SetImeCursorRectangle(int x, int y, int width, int height)
+    {
+        if (TextInput is 0)
+            return;
+
+        uint version = WaylandClient.wl_proxy_get_version(TextInput);
+        _ = WaylandClient.wl_proxy_marshal_flags(TextInput, 5, null, version, 0, x, y, width, height);
+        _ = WaylandClient.wl_proxy_marshal_flags(TextInput, 7, null, version, 0);
+        _ = WaylandClient.wl_display_flush(Display);
+    }
+
+    private void EnsureTextInput()
+    {
+        if (TextInput is not 0 || TextInputManager is 0 || Seat is 0)
+            return;
+
+        TextInput = WaylandClient.wl_proxy_marshal_flags(
+            TextInputManager,
+            1,
+            WaylandInterfaces.ZwpTextInputV3,
+            WaylandClient.wl_proxy_get_version(TextInputManager),
+            0,
+            Seat);
+        if (TextInput is not 0)
+            _ = WaylandClient.wl_proxy_add_listener(TextInput, _textInputListener, GCHandle.ToIntPtr(_selfHandle));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnTextInputEnter(nint data, nint textInput, nint surface)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        if (!app.Windows.TryGetValue(surface, out WaylandWindow? window))
+            return;
+
+        app._imeWindow = window;
+        uint version = WaylandClient.wl_proxy_get_version(textInput);
+        _ = WaylandClient.wl_proxy_marshal_flags(textInput, 1, null, version, 0);
+        _ = WaylandClient.wl_proxy_marshal_flags(textInput, 7, null, version, 0);
+        _ = WaylandClient.wl_display_flush(app.Display);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnTextInputLeave(nint data, nint textInput, nint surface)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        if (app._imeComposing && app._imeWindow is not null)
+        {
+            app._imeWindow.RaiseImeCompositionEnd();
+            app._imeComposing = false;
+        }
+
+        app._imeWindow = null;
+        uint version = WaylandClient.wl_proxy_get_version(textInput);
+        _ = WaylandClient.wl_proxy_marshal_flags(textInput, 2, null, version, 0);
+        _ = WaylandClient.wl_proxy_marshal_flags(textInput, 7, null, version, 0);
+        _ = WaylandClient.wl_display_flush(app.Display);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnTextInputPreeditString(nint data, nint textInput, byte* text, int cursorBegin, int cursorEnd)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        app._pendingPreeditText = Marshal.PtrToStringUTF8((nint)text);
+        app._pendingPreeditCursor = cursorBegin;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnTextInputCommitString(nint data, nint textInput, byte* text)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        app._pendingCommitText = Marshal.PtrToStringUTF8((nint)text);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnTextInputDeleteSurroundingText(nint data, nint textInput, uint beforeLength, uint afterLength)
+    {
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnTextInputDone(nint data, nint textInput, uint serial)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        if (app._imeWindow is not null)
+        {
+            if (app._pendingPreeditText is not null)
+            {
+                if (!app._imeComposing)
+                {
+                    app._imeComposing = true;
+                    app._imeWindow.RaiseImeCompositionStart();
+                }
+
+                app._imeWindow.RaiseImeCompositionUpdate(app._pendingPreeditText, Math.Max(0, app._pendingPreeditCursor));
+            }
+            else if (app._imeComposing)
+            {
+                app._imeComposing = false;
+                app._imeWindow.RaiseImeCompositionEnd();
+            }
+
+            if (app._pendingCommitText is not null)
+                app._imeWindow.RaiseTextInput(new(app._pendingCommitText));
+        }
+
+        app._pendingPreeditText = null;
+        app._pendingPreeditCursor = 0;
+        app._pendingCommitText = null;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
