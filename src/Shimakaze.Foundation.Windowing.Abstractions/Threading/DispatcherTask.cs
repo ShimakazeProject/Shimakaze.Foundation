@@ -3,11 +3,17 @@ using System.Threading;
 
 namespace Shimakaze.Foundation.Windowing.Threading;
 
-internal class DispatcherTask : IDispatcherTask
+internal class DispatcherTask : IDispatcherTask, IDisposable
 {
     private readonly DispatcherTaskAwaiter _awaiter;
     private readonly Action<CancellationToken> _action;
     private protected readonly SemaphoreSlim _semaphore = new(1, 1);
+
+    public void Dispose()
+    {
+        _semaphore.Dispose();
+        GC.SuppressFinalize(this);
+    }
     private protected DispatcherTaskStatus _status = DispatcherTaskStatus.WaitingToRun;
     private protected Exception? _exception;
 
@@ -91,7 +97,7 @@ internal class DispatcherTask : IDispatcherTask
                 return;
             }
 
-            throw new Exception("Invalid task state");
+            throw new InvalidOperationException("Invalid task state");
         }
 
         public void OnCompleted(Action continuation) => UnsafeOnCompleted(continuation);
@@ -178,7 +184,7 @@ internal sealed class DispatcherTask<TResult> : DispatcherTask, IDispatcherTask<
                 return result;
             }
 
-            throw new Exception("Invalid task state");
+            throw new InvalidOperationException("Invalid task state");
         }
     }
 }
