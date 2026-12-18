@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -263,6 +264,7 @@ public sealed unsafe partial class WaylandWindow : Window
     internal void RaiseMouseUp(MouseButtonEventArgs e) => OnMouseUp(e);
     internal void RaiseMouseMove(MouseMoveEventArgs e) => OnMouseMove(e);
     internal void RaiseMouseWheel(MouseWheelEventArgs e) => OnMouseWheel(e);
+    internal void RaiseFileDrop(IReadOnlyList<string> files, Point location) => OnFileDrop(new(files, location));
 
     private void EnsureNotDestroyed()
         => ObjectDisposedException.ThrowIf(_surface is 0, this);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -20,6 +21,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     private const string PlainMimeType = "text/plain";
     private const string HtmlMimeType = "text/html";
     private const string PngMimeType = "image/png";
+    private const string UriListMimeType = "text/uri-list";
 
     private readonly WaylandApplication _application;
     private readonly GCHandle _selfHandle;
@@ -32,6 +34,9 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     private nint _dataDevice;
     private nint _currentOffer;
     private nint _currentSource;
+    private nint _dndOffer;
+    private nint _dndSurface;
+    private Point _dndPosition;
 
     /// <summary>
     /// 初始化 <see cref="WaylandClipboard"/> 类的新实例。
@@ -201,7 +206,12 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             return null;
 
         _ = WaylandClient.wl_display_roundtrip(_application.Display);
-        if (_currentOffer is 0 || !_offerMimeTypes.TryGetValue(_currentOffer, out HashSet<string>? mimeTypes))
+        return ReceiveBytesFromOffer(_currentOffer, candidateMimeTypes);
+    }
+
+    private byte[]? ReceiveBytesFromOffer(nint offer, params string[] candidateMimeTypes)
+    {
+        if (offer is 0 || !_offerMimeTypes.TryGetValue(offer, out HashSet<string>? mimeTypes))
             return null;
 
         string? selectedMime = null;
@@ -222,10 +232,10 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             return null;
 
         _ = WaylandClient.wl_proxy_marshal_flags(
-            _currentOffer,
+            offer,
             1,
             null,
-            WaylandClient.wl_proxy_get_version(_currentOffer),
+            WaylandClient.wl_proxy_get_version(offer),
             0,
             selectedMime,
             fds[1]);
@@ -315,21 +325,88 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnDataDeviceEnter(nint data, nint dataDevice, uint serial, nint surface, int x, int y, nint id)
     {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandClipboard clipboard)
+            return;
+
+        clipboard._dndOffer = id;
+        clipboard._dndSurface = surface;
+        clipboard._dndPosition = new Point(x >> 8, y >> 8);
+        if (id is 0)
+            return;
+
+        uint version = WaylandClient.wl_proxy_get_version(id);
+        _ = WaylandClient.wl_proxy_marshal_flags(id, 0, null, version, 0, serial, UriListMimeType);
+        if (version >= 3)
+            _ = WaylandClient.wl_proxy_marshal_flags(id, 4, null, version, 0, (nint)1u, 1u);
+
+        _ = WaylandClient.wl_display_flush(clipboard._application.Display);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnDataDeviceLeave(nint data, nint dataDevice)
     {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandClipboard clipboard)
+            return;
+
+        if (clipboard._dndOffer is not 0 && clipboard._dndOffer != clipboard._currentOffer)
+        {
+            _ = clipboard._offerMimeTypes.Remove(clipboard._dndOffer);
+            WaylandClient.wl_proxy_destroy(clipboard._dndOffer);
+        }
+
+        clipboard._dndOffer = 0;
+        clipboard._dndSurface = 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnDataDeviceMotion(nint data, nint dataDevice, uint time, int x, int y)
     {
+        if (GCHandle.FromIntPtr(data).Target is WaylandClipboard clipboard)
+            clipboard._dndPosition = new Point(x >> 8, y >> 8);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnDataDeviceDrop(nint data, nint dataDevice)
     {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandClipboard clipboard)
+            return;
+
+        if (clipboard._dndOffer is 0 || clipboard._dndSurface is 0)
+            return;
+
+        byte[]? bytes = clipboard.ReceiveBytesFromOffer(clipboard._dndOffer, UriListMimeType);
+        uint version = WaylandClient.wl_proxy_get_version(clipboard._dndOffer);
+        if (version >= 3)
+        {
+            _ = WaylandClient.wl_proxy_marshal_flags(clipboard._dndOffer, 3, null, version, 0);
+            _ = WaylandClient.wl_display_flush(clipboard._application.Display);
+        }
+
+        if (bytes is not null
+            && clipboard._application.Windows.TryGetValue(clipboard._dndSurface, out WaylandWindow? window))
+        {
+            List<string> files = ParseUriList(bytes);
+            if (files.Count > 0)
+                window.RaiseFileDrop(files, clipboard._dndPosition);
+        }
+    }
+
+    private static List<string> ParseUriList(byte[] data)
+    {
+        List<string> files = [];
+        string text = Encoding.UTF8.GetString(data);
+        string[] lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        foreach (string rawLine in lines)
+        {
+            string line = rawLine.Trim();
+            if (line.Length is 0 || line.StartsWith('#'))
+                continue;
+
+            if (Uri.TryCreate(line, UriKind.Absolute, out Uri? uri) && uri.IsFile)
+                files.Add(uri.LocalPath);
+        }
+
+        return files;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

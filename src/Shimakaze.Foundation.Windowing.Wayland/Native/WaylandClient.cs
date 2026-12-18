@@ -70,6 +70,9 @@ internal static unsafe partial class WaylandClient
 
     [LibraryImport(WaylandLib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, uint arg0, string arg1, uint arg2, nint arg3);
+
+    [LibraryImport(WaylandLib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, uint arg0, string arg1);
 }
 
 internal static unsafe class WaylandInterfaces
