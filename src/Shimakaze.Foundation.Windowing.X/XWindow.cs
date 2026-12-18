@@ -691,6 +691,82 @@ public sealed unsafe class XWindow : Window
         _ = X11.XFlush(_app.Display);
     }
 
+    /// <inheritdoc />
+    public override void SetIcon(byte[] rgbaData, int width, int height)
+    {
+        ArgumentNullException.ThrowIfNull(rgbaData);
+        EnsureNotDestroyed();
+
+        int pixelCount = width * height;
+        if (rgbaData.Length < pixelCount * 4)
+            throw new ArgumentException("RGBA 数据长度不足。", nameof(rgbaData));
+
+        nuint[] iconData = new nuint[2 + pixelCount];
+        iconData[0] = (nuint)width;
+        iconData[1] = (nuint)height;
+        for (int i = 0; i < pixelCount; i++)
+        {
+            int offset = i * 4;
+            byte r = rgbaData[offset];
+            byte g = rgbaData[offset + 1];
+            byte b = rgbaData[offset + 2];
+            byte a = rgbaData[offset + 3];
+            iconData[2 + i] = ((nuint)a << 24) | ((nuint)r << 16) | ((nuint)g << 8) | b;
+        }
+
+        nuint netWmIcon = X11.XInternAtom(_app.Display, "_NET_WM_ICON", false);
+        fixed (nuint* ptr = iconData)
+        {
+            _ = X11.XChangeProperty(
+                _app.Display,
+                _window,
+                netWmIcon,
+                X11.XA_CARDINAL,
+                32,
+                X11.PropModeReplace,
+                (byte*)ptr,
+                iconData.Length);
+        }
+
+        _ = X11.XFlush(_app.Display);
+    }
+
+    /// <inheritdoc />
+    public override void SetCustomCursor(byte[] rgbaData, int width, int height, int hotX = 0, int hotY = 0)
+    {
+        ArgumentNullException.ThrowIfNull(rgbaData);
+        EnsureNotDestroyed();
+
+        int pixelCount = width * height;
+        if (rgbaData.Length < pixelCount * 4)
+            throw new ArgumentException("RGBA 数据长度不足。", nameof(rgbaData));
+
+        X11.XcursorImage* image = X11.XcursorImageCreate(width, height);
+        if (image is null)
+            return;
+
+        image->Xhot = (uint)hotX;
+        image->Yhot = (uint)hotY;
+        for (int i = 0; i < pixelCount; i++)
+        {
+            int offset = i * 4;
+            byte r = rgbaData[offset];
+            byte g = rgbaData[offset + 1];
+            byte b = rgbaData[offset + 2];
+            byte a = rgbaData[offset + 3];
+            image->Pixels[i] = ((uint)a << 24) | ((uint)r << 16) | ((uint)g << 8) | b;
+        }
+
+        nuint cursor = X11.XcursorImageLoadCursor(_app.Display, image);
+        X11.XcursorImageDestroy(image);
+        if (cursor is 0)
+            return;
+
+        _ = X11.XDefineCursor(_app.Display, _window, cursor);
+        _ = X11.XFreeCursor(_app.Display, cursor);
+        _ = X11.XFlush(_app.Display);
+    }
+
     private void EnsureNotDestroyed()
         => ObjectDisposedException.ThrowIf(_window is 0, this);
 }

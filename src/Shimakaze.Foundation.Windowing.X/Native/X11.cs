@@ -6,6 +6,7 @@ internal static unsafe partial class X11
 {
     private const string X11Lib = "X11";
     private const string XrandrLib = "Xrandr";
+    private const string XcursorLib = "Xcursor";
 
     public const int KeyPress = 2;
     public const int KeyRelease = 3;
@@ -380,6 +381,34 @@ internal static unsafe partial class X11
         nuint window,
         [MarshalAs(UnmanagedType.Bool)] bool get_active,
         out int nmonitors);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct XcursorImage
+    {
+        public uint Version;
+        public uint Size;
+        public uint Width;
+        public uint Height;
+        public uint Xhot;
+        public uint Yhot;
+        public uint Delay;
+        public uint* Pixels;
+    }
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XDefineCursor(nint display, nuint w, nuint cursor);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XFreeCursor(nint display, nuint cursor);
+
+    [LibraryImport(XcursorLib)]
+    internal static partial XcursorImage* XcursorImageCreate(int width, int height);
+
+    [LibraryImport(XcursorLib)]
+    internal static partial nuint XcursorImageLoadCursor(nint dpy, XcursorImage* image);
+
+    [LibraryImport(XcursorLib)]
+    internal static partial void XcursorImageDestroy(XcursorImage* image);
 
     [LibraryImport(XrandrLib)]
     internal static partial void XRRFreeMonitors(XRRMonitorInfo* monitors);
