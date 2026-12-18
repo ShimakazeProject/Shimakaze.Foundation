@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+
 using Shimakaze.Foundation.Windowing.Input;
 
 using Shimakaze.Foundation.Windowing.Threading;
