@@ -58,3 +58,14 @@ DWMWINDOWATTRIBUTE
 SHOW_WINDOW_CMD
 WINDOW_STYLE
 CW_USEDEFAULT
+OpenClipboard
+CloseClipboard
+EmptyClipboard
+GetClipboardData
+SetClipboardData
+IsClipboardFormatAvailable
+GlobalAlloc
+GlobalFree
+GlobalLock
+GlobalUnlock
+GLOBAL_ALLOC_FLAGS

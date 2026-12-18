@@ -20,6 +20,10 @@ namespace Shimakaze.Foundation.Windowing.Win32;
 public sealed class Win32Application(Dispatcher? dispatcher = null) : Application(dispatcher)
 {
     private readonly CancellationTokenSource _cancellationTokenSource = new();
+    private readonly Win32Clipboard _clipboard = new();
+
+    /// <inheritdoc />
+    public override IClipboard? Clipboard => _clipboard;
 
     /// <inheritdoc />
     public override void Run()
