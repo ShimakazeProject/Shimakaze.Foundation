@@ -509,7 +509,7 @@ public sealed unsafe partial class Win32Window : Window
     /// <returns>
     /// 创建的 <see cref="HICON"/> 句柄；失败时返回 <see cref="HICON.Null"/>。
     /// </returns>
-    private static HICON CreateIconOrCursor(byte[] rgbaData, int width, int height, bool isIcon, int hotX, int hotY)
+    internal static HICON CreateIconOrCursor(byte[] rgbaData, int width, int height, bool isIcon, int hotX, int hotY)
     {
         if (width <= 0 || height <= 0 || rgbaData.Length < width * height * 4)
             return HICON.Null;

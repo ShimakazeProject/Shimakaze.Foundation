@@ -47,6 +47,9 @@ public sealed class Win32Application(Dispatcher? dispatcher = null) : Applicatio
     public override IMessageBox? MessageBox => _messageBox;
 
     /// <inheritdoc />
+    public override ITrayIcon? CreateTrayIcon() => new Win32TrayIcon();
+
+    /// <inheritdoc />
     public override unsafe IReadOnlyList<MonitorInfo> GetMonitors()
     {
         List<MonitorInfo> monitors = [];
