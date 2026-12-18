@@ -26,7 +26,15 @@ public abstract class Application : IDisposable
     /// <summary>
     /// 获取或设置应用程序的主窗口。
     /// </summary>
+    /// <summary>
+    /// 获取当前应用程序的主窗口。
+    /// </summary>
     public virtual Window? MainWindow { get; set; }
+
+    /// <summary>
+    /// 获取系统剪贴板实例。
+    /// </summary>
+    public virtual IClipboard? Clipboard => null;
 
     /// <summary>
     /// 初始化 <see cref="Application"/> 类的新实例，并将其注册为全局唯一实例。
