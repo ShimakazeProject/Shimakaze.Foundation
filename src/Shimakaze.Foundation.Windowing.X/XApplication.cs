@@ -75,6 +75,11 @@ public sealed class XApplication : Application
     internal nint Display { get; private set; }
 
     /// <summary>
+    /// 获取当前应用程序关联的 XIM 输入法句柄。
+    /// </summary>
+    internal nint InputMethod { get; private set; }
+
+    /// <summary>
     /// 初始化 <see cref="XApplication"/> 类的新实例并连接到默认 X11 显示服务器。
     /// </summary>
     /// <param name="dispatcher">可选的调度器实例。</param>
@@ -87,6 +92,7 @@ public sealed class XApplication : Application
             throw new InvalidOperationException("无法连接到 X11 显示服务器。");
 
         _clipboard = new(this);
+        InputMethod = X11.XOpenIM(Display, 0, 0, 0);
     }
 
     /// <inheritdoc />
@@ -107,6 +113,9 @@ public sealed class XApplication : Application
             {
                 worked = true;
                 _ = X11.XNextEvent(Display, out var xevent);
+                if (X11.XFilterEvent(ref xevent, 0))
+                    continue;
+
                 if (xevent.Type is X11.SelectionRequest)
                     _clipboard.ProcessSelectionRequest(in xevent.SelectionRequest);
                 else if (xevent.Type is X11.KeyPress
@@ -230,6 +239,12 @@ public sealed class XApplication : Application
         {
             _clipboard.Dispose();
             _cancellationTokenSource.Dispose();
+        }
+
+        if (InputMethod is not 0)
+        {
+            _ = X11.XCloseIM(InputMethod);
+            InputMethod = 0;
         }
 
         if (Display is not 0)

@@ -414,6 +414,66 @@ internal static unsafe partial class X11
     [LibraryImport(X11Lib)]
     internal static partial int XUngrabKey(nint display, int keycode, uint modifiers, nuint grab_window);
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct XPoint
+    {
+        public short X;
+        public short Y;
+    }
+
+    [LibraryImport(X11Lib)]
+    internal static partial nint XOpenIM(nint display, nint rdb, nint res_name, nint res_class);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XCloseIM(nint im);
+
+    [LibraryImport(X11Lib)]
+    internal static partial nint XCreateIC(
+        nint im,
+        [MarshalAs(UnmanagedType.LPStr)] string attr1,
+        nuint val1,
+        [MarshalAs(UnmanagedType.LPStr)] string attr2,
+        nuint val2,
+        [MarshalAs(UnmanagedType.LPStr)] string attr3,
+        nuint val3,
+        nint terminator);
+
+    [LibraryImport(X11Lib)]
+    internal static partial void XDestroyIC(nint ic);
+
+    [LibraryImport(X11Lib)]
+    internal static partial void XSetICFocus(nint ic);
+
+    [LibraryImport(X11Lib)]
+    internal static partial void XUnsetICFocus(nint ic);
+
+    [LibraryImport(X11Lib)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool XFilterEvent(ref XEvent ev, nuint window);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int Xutf8LookupString(
+        nint ic,
+        ref XKeyEvent ev,
+        byte* buffer_return,
+        int bytes_buffer,
+        out nuint keysym_return,
+        out int status_return);
+
+    [LibraryImport(X11Lib)]
+    internal static partial nint XVaCreateNestedList(
+        int unused,
+        [MarshalAs(UnmanagedType.LPStr)] string attr1,
+        ref XPoint val1,
+        nint terminator);
+
+    [LibraryImport(X11Lib)]
+    internal static partial nint XSetICValues(
+        nint ic,
+        [MarshalAs(UnmanagedType.LPStr)] string attr1,
+        nint val1,
+        nint terminator);
+
     [LibraryImport(X11Lib)]
     internal static partial byte XKeysymToKeycode(nint display, nuint keysym);
 

@@ -36,6 +36,7 @@ public sealed unsafe class XWindow : Window
     private Size _minSize;
     private Size _maxSize;
     private bool _isFullscreen;
+    private readonly nint _xic;
     private nuint _window;
     private bool _isVisible;
     private WindowState _state = WindowState.Normal;
@@ -112,6 +113,19 @@ public sealed unsafe class XWindow : Window
 
         _app.Windows[_window] = this;
         Title = title;
+
+        if (_app.InputMethod is not 0)
+        {
+            _xic = X11.XCreateIC(
+                _app.InputMethod,
+                "inputStyle",
+                0x0008u | 0x0400u,
+                "clientWindow",
+                _window,
+                "focusWindow",
+                _window,
+                0);
+        }
     }
 
     /// <inheritdoc />
@@ -432,6 +446,17 @@ public sealed unsafe class XWindow : Window
                     var keyEvent = xevent.Key;
                     var key = XInput.MapKeySym(X11.XLookupKeysym(ref keyEvent, 0));
                     OnKeyDown(new(key, XInput.MapModifiers(keyEvent.State)));
+                    if (_xic is not 0)
+                    {
+                        byte* buffer = stackalloc byte[128];
+                        int len = X11.Xutf8LookupString(_xic, ref keyEvent, buffer, 128, out _, out int status);
+                        if (len > 0 && (status is 2 || status is 4))
+                        {
+                            string text = System.Text.Encoding.UTF8.GetString(buffer, len);
+                            if (!string.IsNullOrEmpty(text))
+                                OnTextInput(new(text));
+                        }
+                    }
                     break;
                 }
 
@@ -765,6 +790,26 @@ public sealed unsafe class XWindow : Window
         _ = X11.XDefineCursor(_app.Display, _window, cursor);
         _ = X11.XFreeCursor(_app.Display, cursor);
         _ = X11.XFlush(_app.Display);
+    }
+
+    /// <inheritdoc />
+    public override void SetImePosition(Point position)
+    {
+        EnsureNotDestroyed();
+        if (_xic is 0)
+            return;
+
+        X11.XPoint spot = new()
+        {
+            X = (short)position.X,
+            Y = (short)position.Y
+        };
+        nint list = X11.XVaCreateNestedList(0, "spotLocation", ref spot, 0);
+        if (list is not 0)
+        {
+            _ = X11.XSetICValues(_xic, "preeditAttributes", list, 0);
+            _ = X11.XFree(list);
+        }
     }
 
     private void EnsureNotDestroyed()
