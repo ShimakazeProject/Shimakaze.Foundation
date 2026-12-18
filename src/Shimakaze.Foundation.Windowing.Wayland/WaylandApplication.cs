@@ -42,6 +42,7 @@ public sealed unsafe class WaylandApplication : Application
     internal uint LastSerial { get; private set; }
 
     private readonly WaylandClipboard _clipboard;
+    private readonly WaylandFileDialog _fileDialog = new();
     private WaylandWindow? _pointerWindow;
     private WaylandWindow? _keyboardWindow;
     private Point _pointerPosition;
@@ -195,12 +196,10 @@ public sealed unsafe class WaylandApplication : Application
         base.Dispose(disposing);
     }
 
-    /// <summary>
-    /// 获取当前系统中所有可用显示器的信息列表。
-    /// </summary>
-    /// <returns>
-    /// 包含所有显示器信息的只读列表。
-    /// </returns>
+    /// <inheritdoc />
+    public override IFileDialog? FileDialog => _fileDialog;
+
+    /// <inheritdoc />
     public override IReadOnlyList<MonitorInfo> GetMonitors()
     {
         if (Display is not 0)
