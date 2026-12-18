@@ -1,4 +1,5 @@
 using System;
+
 using Shimakaze.Foundation.Windowing.Input;
 
 namespace Shimakaze.Foundation.Windowing;

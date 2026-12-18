@@ -152,6 +152,39 @@ public abstract class Window : IDisposable
     public event EventHandler<FileDropEventArgs>? FileDrop;
 
     /// <summary>
+    /// 当输入法（IME）组合输入开始时发生。
+    /// </summary>
+    public event EventHandler? ImeCompositionStart;
+
+    /// <summary>
+    /// 当输入法（IME）组合输入内容或光标位置更新时发生。
+    /// </summary>
+    public event EventHandler<ImeCompositionEventArgs>? ImeCompositionUpdate;
+
+    /// <summary>
+    /// 当输入法（IME）组合输入结束时发生。
+    /// </summary>
+    public event EventHandler? ImeCompositionEnd;
+
+    /// <summary>
+    /// 引发 <see cref="ImeCompositionStart"/> 事件。
+    /// </summary>
+    protected virtual void OnImeCompositionStart() => ImeCompositionStart?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
+    /// 引发 <see cref="ImeCompositionUpdate"/> 事件。
+    /// </summary>
+    /// <param name="e">
+    /// 包含事件数据的 <see cref="ImeCompositionEventArgs"/>。
+    /// </param>
+    protected virtual void OnImeCompositionUpdate(ImeCompositionEventArgs e) => ImeCompositionUpdate?.Invoke(this, e);
+
+    /// <summary>
+    /// 引发 <see cref="ImeCompositionEnd"/> 事件。
+    /// </summary>
+    protected virtual void OnImeCompositionEnd() => ImeCompositionEnd?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
     /// 获取或设置一个值，指示窗口是否为无边框模式。
     /// </summary>
     public virtual bool IsBorderless { get; set; }
