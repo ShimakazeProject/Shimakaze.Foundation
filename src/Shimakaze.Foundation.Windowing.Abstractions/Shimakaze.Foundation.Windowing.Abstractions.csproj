@@ -1,3 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <RootNamespace>Shimakaze.Foundation.Windowing</RootNamespace>
+  </PropertyGroup>
+
 </Project>
