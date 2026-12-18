@@ -1,0 +1,83 @@
+using System;
+using System.Collections.Concurrent;
+using System.Runtime.Versioning;
+using System.Threading;
+
+using Shimakaze.Foundation.Windowing.Threading;
+using Shimakaze.Foundation.Windowing.X.Native;
+
+namespace Shimakaze.Foundation.Windowing.X;
+
+/// <summary>
+/// 表示基于 X11 (Xlib) 的 <see cref="Application"/> 实现。
+/// </summary>
+[SupportedOSPlatform("linux")]
+public sealed class XApplication : Application
+{
+    private readonly CancellationTokenSource _cancellationTokenSource = new();
+    internal readonly ConcurrentDictionary<nuint, XWindow> Windows = new();
+
+    /// <summary>
+    /// 获取当前应用程序关联的 X11 Display 句柄。
+    /// </summary>
+    internal nint Display { get; private set; }
+
+    /// <summary>
+    /// 初始化 <see cref="XApplication"/> 类的新实例并连接到默认 X11 显示服务器。
+    /// </summary>
+    /// <param name="dispatcher">可选的调度器实例。</param>
+    /// <exception cref="InvalidOperationException">当无法打开 X11 显示连接时抛出。</exception>
+    public XApplication(Dispatcher? dispatcher = null)
+        : base(dispatcher)
+    {
+        Display = X11.XOpenDisplay(null);
+        if (Display is 0)
+            throw new InvalidOperationException("无法连接到 X11 显示服务器。");
+    }
+
+    /// <inheritdoc />
+    public override void Run()
+    {
+        while (!_cancellationTokenSource.IsCancellationRequested)
+        {
+            bool worked = false;
+
+            if (Dispatcher.Dequeue(out var task))
+            {
+                worked = true;
+                if (!task.CancellationToken.IsCancellationRequested)
+                    task.Invoke();
+            }
+
+            if (Display is not 0 && X11.XPending(Display) > 0)
+            {
+                worked = true;
+                _ = X11.XNextEvent(Display, out var xevent);
+                if (Windows.TryGetValue(xevent.Any.Window, out var window))
+                    window.ProcessEvent(in xevent);
+            }
+
+            if (!worked)
+                Thread.Sleep(1);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void Shutdown()
+        => _cancellationTokenSource.Cancel();
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _cancellationTokenSource.Dispose();
+
+        if (Display is not 0)
+        {
+            _ = X11.XCloseDisplay(Display);
+            Display = 0;
+        }
+
+        base.Dispose(disposing);
+    }
+}
