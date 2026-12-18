@@ -223,7 +223,7 @@ public sealed unsafe partial class WaylandWindow : Window
             _minSize = value;
             DestroyCustomCursor();
 
-        if (_xdgToplevel is not 0)
+            if (_xdgToplevel is not 0)
             {
                 _ = WaylandClient.wl_proxy_marshal_flags(
                     _xdgToplevel,
@@ -252,7 +252,7 @@ public sealed unsafe partial class WaylandWindow : Window
             _maxSize = value;
             DestroyCustomCursor();
 
-        if (_xdgToplevel is not 0)
+            if (_xdgToplevel is not 0)
             {
                 _ = WaylandClient.wl_proxy_marshal_flags(
                     _xdgToplevel,
@@ -284,7 +284,7 @@ public sealed unsafe partial class WaylandWindow : Window
             _isFullscreen = value;
             DestroyCustomCursor();
 
-        if (_xdgToplevel is not 0)
+            if (_xdgToplevel is not 0)
             {
                 uint version = WaylandClient.wl_proxy_get_version(_xdgToplevel);
                 if (value)
