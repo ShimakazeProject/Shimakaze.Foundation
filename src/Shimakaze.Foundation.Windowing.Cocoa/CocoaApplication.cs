@@ -67,6 +67,9 @@ public sealed class CocoaApplication : Application
         => ObjC.Call(_handle, "terminate:", _handle);
 
     /// <inheritdoc />
+    public override ITrayIcon? CreateTrayIcon() => new CocoaTrayIcon();
+
+    /// <inheritdoc />
     public override IReadOnlyList<MonitorInfo> GetMonitors()
     {
         nint screens = AppKit.Call("NSScreen", "screens");

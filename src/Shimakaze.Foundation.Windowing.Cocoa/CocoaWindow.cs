@@ -77,7 +77,7 @@ public sealed unsafe partial class CocoaWindow : Window
             ObjC.Call(cursor, "set");
     }
 
-    private static nint CreateNSImageFromRgba(byte[] rgbaData, int width, int height)
+    internal static nint CreateNSImageFromRgba(byte[] rgbaData, int width, int height)
     {
         if (rgbaData is not { Length: > 0 }
             || width <= 0

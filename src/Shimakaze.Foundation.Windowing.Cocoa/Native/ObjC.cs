@@ -37,6 +37,9 @@ internal static partial class ObjC
     public static nint GetClass(string name)
         => objc_getClass(name);
 
+    public static nint RegisterSelector(string name)
+        => sel_registerName(name);
+
     public static nint Call(nint self, string sel)
         => objc_msgSend(self, sel_registerName(sel));
 
