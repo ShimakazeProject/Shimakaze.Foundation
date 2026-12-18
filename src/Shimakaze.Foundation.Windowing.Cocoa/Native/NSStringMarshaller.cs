@@ -32,7 +32,5 @@ internal static unsafe class NSStringMarshaller
         return utf8Ptr is 0 ? string.Empty : Marshal.PtrToStringUTF8(utf8Ptr) ?? string.Empty;
     }
 
-    public static void Free(nint unmanaged)
-    {
-    }
+    public static void Free(nint unmanaged) => _ = unmanaged;
 }

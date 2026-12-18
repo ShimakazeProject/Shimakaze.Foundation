@@ -103,7 +103,7 @@ public sealed unsafe partial class CocoaApplication : Application
                 nsEvent = ObjC.CallNextEvent(_handle, "nextEventMatchingMask:untilDate:inMode:dequeue:", ulong.MaxValue, untilDate, nsDefaultRunLoopMode, true);
             }
 
-            while (Dispatcher.Dequeue(out IDispatcherTask? task))
+            while (Dispatcher.Dequeue(out var task))
                 task.Invoke();
 
             Thread.Sleep(1);
@@ -180,7 +180,7 @@ public sealed unsafe partial class CocoaApplication : Application
             0,
             (uint)sizeof(EventHotKeyID),
             0,
-            out EventHotKeyID hotKeyId);
+            out var hotKeyId);
 
         if (status is 0 && app._hotkeys.TryGetValue((int)hotKeyId.Id, out var entry))
             app.OnHotkeyPressed(new((int)hotKeyId.Id, entry.Key, entry.Modifiers));
@@ -203,63 +203,64 @@ public sealed unsafe partial class CocoaApplication : Application
         return result;
     }
 
-    private static uint MapToVirtualKeyCode(Key key) => key switch
+    private static readonly Dictionary<Key, uint> VirtualKeyCodes = new()
     {
-        Key.A => 0x00,
-        Key.S => 0x01,
-        Key.D => 0x02,
-        Key.F => 0x03,
-        Key.H => 0x04,
-        Key.G => 0x05,
-        Key.Z => 0x06,
-        Key.X => 0x07,
-        Key.C => 0x08,
-        Key.V => 0x09,
-        Key.B => 0x0B,
-        Key.Q => 0x0C,
-        Key.W => 0x0D,
-        Key.E => 0x0E,
-        Key.R => 0x0F,
-        Key.Y => 0x10,
-        Key.T => 0x11,
-        Key.D1 => 0x12,
-        Key.D2 => 0x13,
-        Key.D3 => 0x14,
-        Key.D4 => 0x15,
-        Key.D6 => 0x16,
-        Key.D5 => 0x17,
-        Key.D9 => 0x19,
-        Key.D7 => 0x1A,
-        Key.D8 => 0x1C,
-        Key.D0 => 0x1D,
-        Key.O => 0x1F,
-        Key.U => 0x20,
-        Key.I => 0x22,
-        Key.P => 0x23,
-        Key.Enter => 0x24,
-        Key.L => 0x25,
-        Key.J => 0x26,
-        Key.K => 0x28,
-        Key.N => 0x2D,
-        Key.M => 0x2E,
-        Key.Tab => 0x30,
-        Key.Space => 0x31,
-        Key.Backspace => 0x33,
-        Key.Escape => 0x35,
-        Key.F1 => 0x7A,
-        Key.F2 => 0x78,
-        Key.F3 => 0x63,
-        Key.F4 => 0x76,
-        Key.F5 => 0x60,
-        Key.F6 => 0x61,
-        Key.F7 => 0x62,
-        Key.F8 => 0x64,
-        Key.F9 => 0x65,
-        Key.F10 => 0x6D,
-        Key.F11 => 0x67,
-        Key.F12 => 0x6F,
-        _ => (uint)key,
+        [Key.A] = 0x00,
+        [Key.S] = 0x01,
+        [Key.D] = 0x02,
+        [Key.F] = 0x03,
+        [Key.H] = 0x04,
+        [Key.G] = 0x05,
+        [Key.Z] = 0x06,
+        [Key.X] = 0x07,
+        [Key.C] = 0x08,
+        [Key.V] = 0x09,
+        [Key.B] = 0x0B,
+        [Key.Q] = 0x0C,
+        [Key.W] = 0x0D,
+        [Key.E] = 0x0E,
+        [Key.R] = 0x0F,
+        [Key.Y] = 0x10,
+        [Key.T] = 0x11,
+        [Key.D1] = 0x12,
+        [Key.D2] = 0x13,
+        [Key.D3] = 0x14,
+        [Key.D4] = 0x15,
+        [Key.D6] = 0x16,
+        [Key.D5] = 0x17,
+        [Key.D9] = 0x19,
+        [Key.D7] = 0x1A,
+        [Key.D8] = 0x1C,
+        [Key.D0] = 0x1D,
+        [Key.O] = 0x1F,
+        [Key.U] = 0x20,
+        [Key.I] = 0x22,
+        [Key.P] = 0x23,
+        [Key.Enter] = 0x24,
+        [Key.L] = 0x25,
+        [Key.J] = 0x26,
+        [Key.K] = 0x28,
+        [Key.N] = 0x2D,
+        [Key.M] = 0x2E,
+        [Key.Tab] = 0x30,
+        [Key.Space] = 0x31,
+        [Key.Backspace] = 0x33,
+        [Key.Escape] = 0x35,
+        [Key.F1] = 0x7A,
+        [Key.F2] = 0x78,
+        [Key.F3] = 0x63,
+        [Key.F4] = 0x76,
+        [Key.F5] = 0x60,
+        [Key.F6] = 0x61,
+        [Key.F7] = 0x62,
+        [Key.F8] = 0x64,
+        [Key.F9] = 0x65,
+        [Key.F10] = 0x6D,
+        [Key.F11] = 0x67,
+        [Key.F12] = 0x6F,
     };
+
+    private static uint MapToVirtualKeyCode(Key key) => VirtualKeyCodes.TryGetValue(key, out uint code) ? code : (uint)key;
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly struct EventHotKeyID(uint signature, uint id)
@@ -327,8 +328,8 @@ public sealed unsafe partial class CocoaApplication : Application
             if (screen is 0)
                 continue;
 
-            CGRect frame = ObjC.CallRect(screen, "frame");
-            CGRect visibleFrame = ObjC.CallRect(screen, "visibleFrame");
+            var frame = ObjC.CallRect(screen, "frame");
+            var visibleFrame = ObjC.CallRect(screen, "visibleFrame");
             double scaleFactor = ObjC.CallDouble(screen, "backingScaleFactor");
             nint nsName = ObjC.Call(screen, "localizedName");
             string name = NSStringMarshaller.ConvertToManaged(nsName) ?? string.Empty;

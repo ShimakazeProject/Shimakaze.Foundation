@@ -52,7 +52,7 @@ internal sealed unsafe class Win32TsfTextStore(
         if (riid is null || *riid != typeof(ITextStoreACPSink).GUID)
             Marshal.ThrowExceptionForHR(ENoInterface);
 
-        _sink = punk as ITextStoreACPSink ?? throw new COMException(null, ENoInterface);
+        _sink = punk as ITextStoreACPSink ?? throw new InvalidCastException();
     }
 
     /// <inheritdoc />
@@ -210,19 +210,19 @@ internal sealed unsafe class Win32TsfTextStore(
 
     /// <inheritdoc />
     public void GetFormattedText(int acpStart, int acpEnd, out IDataObject ppDataObject)
-        => throw new COMException(null, ENotImpl);
+        => throw new NotImplementedException();
 
     /// <inheritdoc />
     public void GetEmbedded(int acpPos, Guid* rguidService, Guid* riid, out object ppunk)
-        => throw new COMException(null, ENotImpl);
+        => throw new NotImplementedException();
 
     /// <inheritdoc />
     public void QueryInsertEmbedded(Guid* pguidService, FORMATETC* pFormatEtc, BOOL* pfInsertable)
-        => throw new COMException(null, ENotImpl);
+        => throw new NotImplementedException();
 
     /// <inheritdoc />
     public void InsertEmbedded(uint dwFlags, int acpStart, int acpEnd, IDataObject pDataObject, TS_TEXTCHANGE* pChange)
-        => throw new COMException(null, ENotImpl);
+        => throw new NotImplementedException();
 
     /// <inheritdoc />
     public void InsertTextAtSelection(
@@ -257,7 +257,7 @@ internal sealed unsafe class Win32TsfTextStore(
 
     /// <inheritdoc />
     public void InsertEmbeddedAtSelection(uint dwFlags, IDataObject pDataObject, out int pacpStart, out int pacpEnd, TS_TEXTCHANGE* pChange)
-        => throw new COMException(null, ENotImpl);
+        => throw new NotImplementedException();
 
     /// <inheritdoc />
     public void RequestSupportedAttrs(uint dwFlags, uint cFilterAttrs, Guid* paFilterAttrs)
@@ -303,7 +303,7 @@ internal sealed unsafe class Win32TsfTextStore(
 
     /// <inheritdoc />
     public void GetACPFromPoint(uint vcView, Point* ptScreen, uint dwFlags, out int pacp)
-        => throw new COMException(null, ENotImpl);
+        => throw new NotImplementedException();
 
     /// <inheritdoc />
     public void GetTextExt(uint vcView, int acpStart, int acpEnd, RECT* prc, BOOL* pfClipped)
@@ -311,7 +311,7 @@ internal sealed unsafe class Win32TsfTextStore(
         if (prc is null || pfClipped is null)
             return;
 
-        Point pt = _imePosition;
+        var pt = _imePosition;
         PInvoke.ClientToScreen(hwnd, ref pt);
 
         prc->left = pt.X;

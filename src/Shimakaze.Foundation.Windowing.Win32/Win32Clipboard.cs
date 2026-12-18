@@ -36,7 +36,7 @@ internal sealed class Win32Clipboard : IClipboard
 
         try
         {
-            HANDLE handle = PInvoke.GetClipboardData(CfUnicodeText);
+            var handle = PInvoke.GetClipboardData(CfUnicodeText);
             if (handle.IsNull)
                 return null;
 
@@ -73,7 +73,7 @@ internal sealed class Win32Clipboard : IClipboard
             PInvoke.EmptyClipboard();
 
             nuint byteCount = (nuint)((text.Length + 1) * sizeof(char));
-            HGLOBAL hGlobal = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, byteCount);
+            var hGlobal = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, byteCount);
             if (hGlobal.IsNull)
                 return;
 
@@ -95,7 +95,7 @@ internal sealed class Win32Clipboard : IClipboard
                 PInvoke.GlobalUnlock(hGlobal);
             }
 
-            HANDLE result = PInvoke.SetClipboardData(CfUnicodeText, new HANDLE(hGlobal.Value));
+            var result = PInvoke.SetClipboardData(CfUnicodeText, new HANDLE(hGlobal.Value));
             if (result.IsNull)
                 PInvoke.GlobalFree(hGlobal);
         }
@@ -116,7 +116,7 @@ internal sealed class Win32Clipboard : IClipboard
 
         try
         {
-            HANDLE handle = PInvoke.GetClipboardData(CfHtml);
+            var handle = PInvoke.GetClipboardData(CfHtml);
             if (handle.IsNull)
                 return null;
 
@@ -165,7 +165,7 @@ internal sealed class Win32Clipboard : IClipboard
             PInvoke.EmptyClipboard();
 
             byte[] payload = FormatCfHtml(html);
-            HGLOBAL hGlobal = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, (nuint)(payload.Length + 1));
+            var hGlobal = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, (nuint)(payload.Length + 1));
             if (hGlobal.IsNull)
                 return;
 
@@ -187,7 +187,7 @@ internal sealed class Win32Clipboard : IClipboard
                 PInvoke.GlobalUnlock(hGlobal);
             }
 
-            HANDLE result = PInvoke.SetClipboardData(CfHtml, new HANDLE(hGlobal.Value));
+            var result = PInvoke.SetClipboardData(CfHtml, new HANDLE(hGlobal.Value));
             if (result.IsNull)
                 PInvoke.GlobalFree(hGlobal);
         }
@@ -208,7 +208,7 @@ internal sealed class Win32Clipboard : IClipboard
 
         try
         {
-            HANDLE handle = PInvoke.GetClipboardData(CfPng);
+            var handle = PInvoke.GetClipboardData(CfPng);
             if (handle.IsNull)
                 return null;
 
@@ -253,7 +253,7 @@ internal sealed class Win32Clipboard : IClipboard
         {
             PInvoke.EmptyClipboard();
 
-            HGLOBAL hGlobal = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, (nuint)imageData.Length);
+            var hGlobal = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, (nuint)imageData.Length);
             if (hGlobal.IsNull)
                 return;
 
@@ -273,7 +273,7 @@ internal sealed class Win32Clipboard : IClipboard
                 PInvoke.GlobalUnlock(hGlobal);
             }
 
-            HANDLE result = PInvoke.SetClipboardData(CfPng, new HANDLE(hGlobal.Value));
+            var result = PInvoke.SetClipboardData(CfPng, new HANDLE(hGlobal.Value));
             if (result.IsNull)
                 PInvoke.GlobalFree(hGlobal);
         }

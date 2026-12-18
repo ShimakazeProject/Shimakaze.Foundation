@@ -148,7 +148,7 @@ public sealed unsafe partial class CocoaWindow
             return false;
 
         nint count = ObjC.Call(filesArray, "count");
-        List<string> files = new((int)count);
+        List<string> files = [with((int)count)];
         for (int i = 0; i < (int)count; i++)
         {
             nint nsPath = ObjC.Call(filesArray, "objectAtIndex:", (nuint)i);

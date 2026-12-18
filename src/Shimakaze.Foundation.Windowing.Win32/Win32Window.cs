@@ -102,12 +102,12 @@ public sealed unsafe partial class Win32Window : Window
             if (_isFullscreen)
                 return;
 
-            WINDOW_STYLE style = (WINDOW_STYLE)PInvoke.GetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE);
+            var style = (WINDOW_STYLE)PInvoke.GetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE);
             style = value
                 ? (style & ~WINDOW_STYLE.WS_OVERLAPPEDWINDOW) | WINDOW_STYLE.WS_POPUP
                 : (style & ~WINDOW_STYLE.WS_POPUP) | WINDOW_STYLE.WS_OVERLAPPEDWINDOW;
 
-            PInvoke.SetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE, (int)style);
+            _ = PInvoke.SetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE, (int)style);
             PInvoke.SetWindowPos(
                 _hwnd,
                 HWND.Null,
@@ -154,18 +154,18 @@ public sealed unsafe partial class Win32Window : Window
                 return;
 
             _opacity = clamped;
-            WINDOW_EX_STYLE exStyle = (WINDOW_EX_STYLE)PInvoke.GetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+            var exStyle = (WINDOW_EX_STYLE)PInvoke.GetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
             if (clamped < 1.0)
             {
                 if ((exStyle & WINDOW_EX_STYLE.WS_EX_LAYERED) is 0)
-                    PInvoke.SetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, (int)(exStyle | WINDOW_EX_STYLE.WS_EX_LAYERED));
+                    _ = PInvoke.SetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, (int)(exStyle | WINDOW_EX_STYLE.WS_EX_LAYERED));
 
                 byte alpha = (byte)(clamped * 255);
                 PInvoke.SetLayeredWindowAttributes(_hwnd, default, alpha, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
             }
             else if ((exStyle & WINDOW_EX_STYLE.WS_EX_LAYERED) is not 0)
             {
-                PInvoke.SetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, (int)(exStyle & ~WINDOW_EX_STYLE.WS_EX_LAYERED));
+                _ = PInvoke.SetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, (int)(exStyle & ~WINDOW_EX_STYLE.WS_EX_LAYERED));
             }
         }
     }
@@ -200,16 +200,16 @@ public sealed unsafe partial class Win32Window : Window
                 _savedPlacement.length = (uint)Unsafe.SizeOf<WINDOWPLACEMENT>();
                 if (PInvoke.GetWindowPlacement(_hwnd, ref _savedPlacement))
                 {
-                    HMONITOR monitor = PInvoke.MonitorFromWindow(_hwnd, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
+                    var monitor = PInvoke.MonitorFromWindow(_hwnd, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
                     MONITORINFO monitorInfo = new() { cbSize = (uint)Unsafe.SizeOf<MONITORINFO>() };
                     if (PInvoke.GetMonitorInfo(monitor, ref monitorInfo))
                     {
-                        PInvoke.SetWindowLong(
+                        _ = PInvoke.SetWindowLong(
                             _hwnd,
                             WINDOW_LONG_PTR_INDEX.GWL_STYLE,
                             (int)((_savedStyle & ~WINDOW_STYLE.WS_OVERLAPPEDWINDOW) | WINDOW_STYLE.WS_POPUP));
 
-                        RECT rc = monitorInfo.rcMonitor;
+                        var rc = monitorInfo.rcMonitor;
                         PInvoke.SetWindowPos(
                             _hwnd,
                             HWND.Null,
@@ -223,11 +223,11 @@ public sealed unsafe partial class Win32Window : Window
             }
             else
             {
-                WINDOW_STYLE restoredStyle = _isBorderless
+                var restoredStyle = _isBorderless
                     ? (_savedStyle & ~WINDOW_STYLE.WS_OVERLAPPEDWINDOW) | WINDOW_STYLE.WS_POPUP
                     : (_savedStyle & ~WINDOW_STYLE.WS_POPUP) | WINDOW_STYLE.WS_OVERLAPPEDWINDOW;
 
-                PInvoke.SetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE, (int)restoredStyle);
+                _ = PInvoke.SetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE, (int)restoredStyle);
                 PInvoke.SetWindowPlacement(_hwnd, in _savedPlacement);
                 PInvoke.SetWindowPos(
                     _hwnd,
@@ -483,11 +483,11 @@ public sealed unsafe partial class Win32Window : Window
     {
         ArgumentNullException.ThrowIfNull(rgbaData);
 
-        HICON newIcon = CreateIconOrCursor(rgbaData, width, height, true, 0, 0);
+        var newIcon = CreateIconOrCursor(rgbaData, width, height, true, 0, 0);
         if (newIcon.IsNull)
             return;
 
-        HICON oldIcon = _customIcon;
+        var oldIcon = _customIcon;
         _customIcon = newIcon;
 
         PInvoke.SendMessage(_hwnd, PInvoke.WM_SETICON, new WPARAM(PInvoke.ICON_BIG), new LPARAM((nint)newIcon.Value));
@@ -502,12 +502,12 @@ public sealed unsafe partial class Win32Window : Window
     {
         ArgumentNullException.ThrowIfNull(rgbaData);
 
-        HICON handle = CreateIconOrCursor(rgbaData, width, height, false, hotX, hotY);
+        var handle = CreateIconOrCursor(rgbaData, width, height, false, hotX, hotY);
         if (handle.IsNull)
             return;
 
         HCURSOR newCursor = new(handle.Value);
-        HCURSOR oldCursor = _customCursor;
+        var oldCursor = _customCursor;
         _customCursor = newCursor;
 
         PInvoke.SetCursor(newCursor);
@@ -559,7 +559,7 @@ public sealed unsafe partial class Win32Window : Window
         };
 
         void* bits = null;
-        HBITMAP hbmColor = PInvoke.CreateDIBSection(HDC.Null, &bmi, DIB_USAGE.DIB_RGB_COLORS, &bits, HANDLE.Null, 0);
+        var hbmColor = PInvoke.CreateDIBSection(HDC.Null, &bmi, DIB_USAGE.DIB_RGB_COLORS, &bits, HANDLE.Null, 0);
         if (hbmColor.IsNull || bits is null)
             return HICON.Null;
 
@@ -574,7 +574,7 @@ public sealed unsafe partial class Win32Window : Window
             dst[offset + 3] = rgbaData[offset + 3];
         }
 
-        HBITMAP hbmMask = PInvoke.CreateBitmap(width, height, 1, 1, null);
+        var hbmMask = PInvoke.CreateBitmap(width, height, 1, 1, null);
         if (hbmMask.IsNull)
         {
             PInvoke.DeleteObject(hbmColor);
@@ -613,7 +613,7 @@ public sealed unsafe partial class Win32Window : Window
     /// <param name="wParam">
     /// 包含 <see cref="HDROP"/> 句柄的 <see cref="WPARAM"/> 参数。
     /// </param>
-    private unsafe void HandleDropFiles(WPARAM wParam)
+    private void HandleDropFiles(WPARAM wParam)
     {
         HDROP hDrop = new((void*)wParam.Value);
         try
@@ -670,7 +670,7 @@ public sealed unsafe partial class Win32Window : Window
             case PInvoke.WM_GETMINMAXINFO:
                 if (lParam.Value is not 0)
                 {
-                    MINMAXINFO* minMaxInfo = (MINMAXINFO*)lParam.Value;
+                    var minMaxInfo = (MINMAXINFO*)lParam.Value;
                     if (_minSize.Width > 0)
                         minMaxInfo->ptMinTrackSize.X = _minSize.Width;
                     if (_minSize.Height > 0)
@@ -796,6 +796,8 @@ public sealed unsafe partial class Win32Window : Window
                 if (_inputMode is InputMode.Raw)
                     ProcessRawInput(lParam);
                 return default;
+            default:
+                break;
         }
 
         return PInvoke.DefWindowProc(_hwnd, msg, wParam, lParam);

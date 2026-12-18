@@ -507,6 +507,8 @@ public sealed unsafe class XWindow : Window
                 _isVisible = false;
                 OnClosed(EventArgs.Empty);
                 break;
+            default:
+                break;
         }
     }
 
@@ -631,7 +633,7 @@ public sealed unsafe class XWindow : Window
                             if (line.StartsWith('#'))
                                 continue;
 
-                            if (Uri.TryCreate(line, UriKind.Absolute, out Uri? uri)
+                            if (Uri.TryCreate(line, UriKind.Absolute, out var uri)
                                 && uri.IsFile)
                             {
                                 files.Add(uri.LocalPath);
@@ -767,7 +769,7 @@ public sealed unsafe class XWindow : Window
         if (rgbaData.Length < pixelCount * 4)
             throw new ArgumentException("RGBA 数据长度不足。", nameof(rgbaData));
 
-        X11.XcursorImage* image = X11.XcursorImageCreate(width, height);
+        var image = X11.XcursorImageCreate(width, height);
         if (image is null)
             return;
 

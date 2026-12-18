@@ -22,8 +22,6 @@ internal sealed unsafe class CocoaTrayIcon : ITrayIcon
     private nint _statusItem;
     private nint _button;
     private nint _target;
-    private string _tooltip = string.Empty;
-    private bool _isVisible = true;
     private bool _disposed;
 
     /// <summary>
@@ -53,26 +51,26 @@ internal sealed unsafe class CocoaTrayIcon : ITrayIcon
     /// <inheritdoc />
     public string Tooltip
     {
-        get => _tooltip;
+        get;
         set
         {
-            _tooltip = value;
+            field = value;
             if (_button is not 0)
                 ObjC.Call(_button, "setToolTip:", value);
         }
-    }
+    } = string.Empty;
 
     /// <inheritdoc />
     public bool IsVisible
     {
-        get => _isVisible;
+        get;
         set
         {
-            _isVisible = value;
+            field = value;
             if (_statusItem is not 0)
                 ObjC.Call(_statusItem, "setVisible:", value);
         }
-    }
+    } = true;
 
     /// <inheritdoc />
     public event EventHandler? Clicked;

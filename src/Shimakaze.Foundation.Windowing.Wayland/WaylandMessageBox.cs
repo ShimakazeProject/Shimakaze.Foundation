@@ -43,7 +43,7 @@ internal sealed class WaylandMessageBox : IMessageBox
                 {
                     MessageBoxIcon.Warning => "--warning",
                     MessageBoxIcon.Error => "--error",
-                    _ => "--info"
+                    MessageBoxIcon.None or MessageBoxIcon.Information or MessageBoxIcon.Question or _ => "--info"
                 });
                 break;
             case MessageBoxButtons.OkCancel:
@@ -73,6 +73,8 @@ internal sealed class WaylandMessageBox : IMessageBox
                 args.Add("--cancel-label=中止");
                 args.Add("--extra-button=忽略");
                 break;
+            default:
+                break;
         }
 
         args.Add($"--text={message}");
@@ -92,7 +94,7 @@ internal sealed class WaylandMessageBox : IMessageBox
                 {
                     MessageBoxIcon.Warning => "--sorry",
                     MessageBoxIcon.Error => "--error",
-                    _ => "--msgbox"
+                    MessageBoxIcon.None or MessageBoxIcon.Information or MessageBoxIcon.Question or _ => "--msgbox"
                 });
                 break;
             case MessageBoxButtons.OkCancel:
@@ -105,6 +107,8 @@ internal sealed class WaylandMessageBox : IMessageBox
             case MessageBoxButtons.YesNoCancel:
             case MessageBoxButtons.AbortRetryIgnore:
                 args.Add("--yesnocancel");
+                break;
+            default:
                 break;
         }
 
@@ -169,7 +173,7 @@ internal sealed class WaylandMessageBox : IMessageBox
             foreach (string arg in arguments)
                 startInfo.ArgumentList.Add(arg);
 
-            using Process? process = Process.Start(startInfo);
+            using var process = Process.Start(startInfo);
             if (process is null)
                 return null;
 

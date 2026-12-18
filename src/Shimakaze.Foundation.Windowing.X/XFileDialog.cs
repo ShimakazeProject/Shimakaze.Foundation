@@ -17,7 +17,7 @@ internal sealed class XFileDialog : IFileDialog
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        ProcessStartInfo startInfo = CreateBaseStartInfo();
+        var startInfo = CreateBaseStartInfo();
         startInfo.ArgumentList.Add("--file-selection");
 
         if (options.AllowMultiple)
@@ -42,7 +42,7 @@ internal sealed class XFileDialog : IFileDialog
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        ProcessStartInfo startInfo = CreateBaseStartInfo();
+        var startInfo = CreateBaseStartInfo();
         startInfo.ArgumentList.Add("--file-selection");
         startInfo.ArgumentList.Add("--save");
         startInfo.ArgumentList.Add("--confirm-overwrite");
@@ -58,7 +58,7 @@ internal sealed class XFileDialog : IFileDialog
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        ProcessStartInfo startInfo = CreateBaseStartInfo();
+        var startInfo = CreateBaseStartInfo();
         startInfo.ArgumentList.Add("--file-selection");
         startInfo.ArgumentList.Add("--directory");
 
@@ -112,7 +112,7 @@ internal sealed class XFileDialog : IFileDialog
 
     private static string? RunZenity(ProcessStartInfo startInfo)
     {
-        using Process? process = Process.Start(startInfo);
+        using var process = Process.Start(startInfo);
         if (process is null)
             return null;
 

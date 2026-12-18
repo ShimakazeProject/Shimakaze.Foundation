@@ -211,7 +211,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 
     private byte[]? ReceiveBytesFromOffer(nint offer, params string[] candidateMimeTypes)
     {
-        if (offer is 0 || !_offerMimeTypes.TryGetValue(offer, out HashSet<string>? mimeTypes))
+        if (offer is 0 || !_offerMimeTypes.TryGetValue(offer, out var mimeTypes))
             return null;
 
         string? selectedMime = null;
@@ -383,9 +383,9 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         }
 
         if (bytes is not null
-            && clipboard._application.Windows.TryGetValue(clipboard._dndSurface, out WaylandWindow? window))
+            && clipboard._application.Windows.TryGetValue(clipboard._dndSurface, out var window))
         {
-            List<string> files = ParseUriList(bytes);
+            var files = ParseUriList(bytes);
             if (files.Count > 0)
                 window.RaiseFileDrop(files, clipboard._dndPosition);
         }
@@ -402,7 +402,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             if (line.Length is 0 || line.StartsWith('#'))
                 continue;
 
-            if (Uri.TryCreate(line, UriKind.Absolute, out Uri? uri) && uri.IsFile)
+            if (Uri.TryCreate(line, UriKind.Absolute, out var uri) && uri.IsFile)
                 files.Add(uri.LocalPath);
         }
 

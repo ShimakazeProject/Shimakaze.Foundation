@@ -10,7 +10,6 @@ using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.Controls.Dialogs;
 using Windows.Win32.UI.Shell;
-using Windows.Win32.UI.Shell.Common;
 
 namespace Shimakaze.Foundation.Windowing.Win32;
 
@@ -30,7 +29,7 @@ internal sealed partial class Win32FileDialog : IFileDialog
 
         char[] buffer = new char[FileBufferSize];
         string? filter = BuildFilterString(options.Filters);
-        OPEN_FILENAME_FLAGS flags = OPEN_FILENAME_FLAGS.OFN_EXPLORER | OPEN_FILENAME_FLAGS.OFN_FILEMUSTEXIST;
+        var flags = OPEN_FILENAME_FLAGS.OFN_EXPLORER | OPEN_FILENAME_FLAGS.OFN_FILEMUSTEXIST;
         if (options.AllowMultiple)
             flags |= OPEN_FILENAME_FLAGS.OFN_ALLOWMULTISELECT;
 
@@ -41,13 +40,13 @@ internal sealed partial class Win32FileDialog : IFileDialog
         {
             OPENFILENAMEW ofn = new()
             {
-                lStructSize = (uint)Unsafe.SizeOf<OPENFILENAMEW>(),
-                hwndOwner = GetOwnerHwnd(owner),
-                lpstrFilter = pFilter,
-                lpstrFile = new PWSTR(pBuffer),
-                nMaxFile = (uint)buffer.Length,
-                lpstrInitialDir = pInitialDir,
-                lpstrTitle = pTitle,
+                LStructSize = (uint)Unsafe.SizeOf<OPENFILENAMEW>(),
+                HwndOwner = GetOwnerHwnd(owner),
+                LpstrFilter = pFilter,
+                LpstrFile = new PWSTR(pBuffer),
+                NMaxFile = (uint)buffer.Length,
+                LpstrInitialDir = pInitialDir,
+                LpstrTitle = pTitle,
                 Flags = flags
             };
 
@@ -71,7 +70,7 @@ internal sealed partial class Win32FileDialog : IFileDialog
         }
 
         string? filter = BuildFilterString(options.Filters);
-        OPEN_FILENAME_FLAGS flags = OPEN_FILENAME_FLAGS.OFN_EXPLORER | OPEN_FILENAME_FLAGS.OFN_OVERWRITEPROMPT;
+        var flags = OPEN_FILENAME_FLAGS.OFN_EXPLORER | OPEN_FILENAME_FLAGS.OFN_OVERWRITEPROMPT;
 
         fixed (char* pBuffer = buffer)
         fixed (char* pFilter = filter)
@@ -80,13 +79,13 @@ internal sealed partial class Win32FileDialog : IFileDialog
         {
             OPENFILENAMEW ofn = new()
             {
-                lStructSize = (uint)Unsafe.SizeOf<OPENFILENAMEW>(),
-                hwndOwner = GetOwnerHwnd(owner),
-                lpstrFilter = pFilter,
-                lpstrFile = new PWSTR(pBuffer),
-                nMaxFile = (uint)buffer.Length,
-                lpstrInitialDir = pInitialDir,
-                lpstrTitle = pTitle,
+                LStructSize = (uint)Unsafe.SizeOf<OPENFILENAMEW>(),
+                HwndOwner = GetOwnerHwnd(owner),
+                LpstrFilter = pFilter,
+                LpstrFile = new PWSTR(pBuffer),
+                NMaxFile = (uint)buffer.Length,
+                LpstrInitialDir = pInitialDir,
+                LpstrTitle = pTitle,
                 Flags = flags
             };
 
@@ -117,7 +116,7 @@ internal sealed partial class Win32FileDialog : IFileDialog
                 ulFlags = 0x00000040u | 0x00000001u // BIF_NEWDIALOGSTYLE | BIF_RETURNONLYFSDIRS
             };
 
-            ITEMIDLIST* pidl = PInvoke.SHBrowseForFolder(in bi);
+            var pidl = PInvoke.SHBrowseForFolder(in bi);
             if (pidl is null)
                 return null;
 
@@ -231,7 +230,7 @@ internal sealed partial class Win32FileDialog : IFileDialog
             return [parts[0]];
 
         string directory = parts[0];
-        List<string> results = new(parts.Count - 1);
+        List<string> results = [with(parts.Count - 1)];
         for (int i = 1; i < parts.Count; i++)
             results.Add(Path.Combine(directory, parts[i]));
 
@@ -257,37 +256,37 @@ internal sealed partial class Win32FileDialog : IFileDialog
 
     [LibraryImport("comdlg32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static unsafe partial bool GetOpenFileNameW(ref OPENFILENAMEW lpofn);
+    private static partial bool GetOpenFileNameW(ref OPENFILENAMEW lpofn);
 
     [LibraryImport("comdlg32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static unsafe partial bool GetSaveFileNameW(ref OPENFILENAMEW lpofn);
+    private static partial bool GetSaveFileNameW(ref OPENFILENAMEW lpofn);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private unsafe struct OPENFILENAMEW
     {
-        public uint lStructSize;
-        public HWND hwndOwner;
-        public HINSTANCE hInstance;
-        public char* lpstrFilter;
-        public PWSTR lpstrCustomFilter;
-        public uint nMaxCustFilter;
-        public uint nFilterIndex;
-        public PWSTR lpstrFile;
-        public uint nMaxFile;
-        public PWSTR lpstrFileTitle;
-        public uint nMaxFileTitle;
-        public char* lpstrInitialDir;
-        public char* lpstrTitle;
+        public uint LStructSize;
+        public HWND HwndOwner;
+        public HINSTANCE HINSTANCE;
+        public char* LpstrFilter;
+        public PWSTR LpstrCustomFilter;
+        public uint NMaxCustFilter;
+        public uint NFilterIndex;
+        public PWSTR LpstrFile;
+        public uint NMaxFile;
+        public PWSTR LpstrFileTitle;
+        public uint NMaxFileTitle;
+        public char* LpstrInitialDir;
+        public char* LpstrTitle;
         public OPEN_FILENAME_FLAGS Flags;
-        public ushort nFileOffset;
-        public ushort nFileExtension;
-        public char* lpstrDefExt;
-        public LPARAM lCustData;
-        public nint lpfnHook;
-        public char* lpTemplateName;
-        public void* pvReserved;
-        public uint dwReserved;
+        public ushort NFileOffset;
+        public ushort NFileExtension;
+        public char* LpstrDefExt;
+        public LPARAM LCustData;
+        public nint LpfnHook;
+        public char* LpTemplateName;
+        public void* PvReserved;
+        public uint DwReserved;
         public uint FlagsEx;
     }
 }

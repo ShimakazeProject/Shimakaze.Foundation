@@ -3,7 +3,6 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
-using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.TextServices;
 
@@ -37,10 +36,20 @@ internal sealed partial class Win32TsfManager : IDisposable
         Action onCompositionEnd,
         Action<string> onTextCommitted)
     {
-        if (TF_CreateThreadMgr(out var threadMgr) < 0 || threadMgr is null)
+        if (TF_CreateThreadMgr(out nint threadMgrPtr) < 0 || threadMgrPtr is 0)
             return;
 
-        _threadMgr = threadMgr;
+        try
+        {
+            _threadMgr = Marshal.GetObjectForIUnknown(threadMgrPtr) as ITfThreadMgr;
+        }
+        finally
+        {
+            Marshal.Release(threadMgrPtr);
+        }
+
+        if (_threadMgr is null)
+            return;
         _threadMgr.Activate(out _clientId);
         _threadMgr.CreateDocumentMgr(out _docMgr);
 
@@ -122,6 +131,6 @@ internal sealed partial class Win32TsfManager : IDisposable
         _textStore = null;
     }
 
-    [DllImport("msctf.dll")]
-    private static extern int TF_CreateThreadMgr(out ITfThreadMgr pptim);
+    [LibraryImport("msctf.dll")]
+    private static partial int TF_CreateThreadMgr(out nint pptim);
 }

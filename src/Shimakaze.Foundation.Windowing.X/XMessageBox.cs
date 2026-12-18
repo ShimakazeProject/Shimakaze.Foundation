@@ -35,9 +35,9 @@ internal sealed class XMessageBox : IMessageBox
                 MessageBoxIcon.Error => "--error",
                 MessageBoxIcon.Warning => "--warning",
                 MessageBoxIcon.Question => "--question",
-                _ => "--info"
+                MessageBoxIcon.None or MessageBoxIcon.Information or _ => "--info"
             },
-            _ => "--question"
+            MessageBoxButtons.OkCancel or MessageBoxButtons.YesNo or MessageBoxButtons.YesNoCancel or MessageBoxButtons.RetryCancel or MessageBoxButtons.AbortRetryIgnore or _ => "--question"
         };
 
         startInfo.ArgumentList.Add(dialogType);
@@ -74,9 +74,13 @@ internal sealed class XMessageBox : IMessageBox
                 startInfo.ArgumentList.Add("--cancel-label=Abort");
                 startInfo.ArgumentList.Add("--extra-button=Ignore");
                 break;
+            case MessageBoxButtons.Ok:
+                break;
+            default:
+                break;
         }
 
-        using Process? process = Process.Start(startInfo);
+        using var process = Process.Start(startInfo);
         if (process is null)
             return MessageBoxResult.None;
 

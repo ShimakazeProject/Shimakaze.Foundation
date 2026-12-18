@@ -72,11 +72,11 @@ internal sealed class CocoaClipboard : IClipboard
         if (imageData.Length is 0)
             return;
 
-        GCHandle handle = GCHandle.Alloc(imageData, GCHandleType.Pinned);
+        var handle = GCHandle.Alloc(imageData, GCHandleType.Pinned);
         try
         {
             nint nsDataClass = ObjC.GetClass("NSData");
-            nint nsData = ObjC.Call(nsDataClass, "dataWithBytes:length:", handle.AddrOfPinnedObject(), (nint)imageData.Length);
+            nint nsData = ObjC.Call(nsDataClass, "dataWithBytes:length:", handle.AddrOfPinnedObject(), imageData.Length);
             if (nsData is not 0)
             {
                 nint nsType = NSStringMarshaller.ConvertToUnmanaged(PasteboardTypePng);

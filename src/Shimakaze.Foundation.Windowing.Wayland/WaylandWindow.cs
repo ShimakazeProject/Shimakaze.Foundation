@@ -232,7 +232,7 @@ public sealed unsafe partial class WaylandWindow : Window
                     null,
                     WaylandClient.wl_proxy_get_version(_xdgToplevel),
                     0,
-                    (nint)value.Width,
+                    value.Width,
                     (uint)value.Height);
                 _ = WaylandClient.wl_display_flush(_app.Display);
             }
@@ -261,7 +261,7 @@ public sealed unsafe partial class WaylandWindow : Window
                     null,
                     WaylandClient.wl_proxy_get_version(_xdgToplevel),
                     0,
-                    (nint)value.Width,
+                    value.Width,
                     (uint)value.Height);
                 _ = WaylandClient.wl_display_flush(_app.Display);
             }
@@ -288,10 +288,9 @@ public sealed unsafe partial class WaylandWindow : Window
             if (_xdgToplevel is not 0)
             {
                 uint version = WaylandClient.wl_proxy_get_version(_xdgToplevel);
-                if (value)
-                    _ = WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 11, null, version, 0, 0);
-                else
-                    _ = WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 12, null, version, 0);
+                _ = value
+                    ? WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 11, null, version, 0, 0)
+                    : WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 12, null, version, 0);
 
                 _ = WaylandClient.wl_display_flush(_app.Display);
             }
@@ -371,7 +370,7 @@ public sealed unsafe partial class WaylandWindow : Window
             WaylandInterfaces.WlShmPool,
             WaylandClient.wl_proxy_get_version(_app.Shm),
             0,
-            (nint)fd,
+            fd,
             (uint)size);
         _ = close(fd);
         if (_cursorPool is 0)

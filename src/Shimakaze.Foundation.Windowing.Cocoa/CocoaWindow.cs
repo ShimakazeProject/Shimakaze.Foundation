@@ -86,7 +86,7 @@ public sealed unsafe partial class CocoaWindow : Window
             return 0;
         }
 
-        GCHandle handle = GCHandle.Alloc(rgbaData, GCHandleType.Pinned);
+        var handle = GCHandle.Alloc(rgbaData, GCHandleType.Pinned);
         try
         {
             nint dataPtr = handle.AddrOfPinnedObject();
@@ -182,7 +182,7 @@ public sealed unsafe partial class CocoaWindow : Window
         set
         {
             EnsureNotDestroyed();
-            ObjC.Call(_handle, "setLevel:", (nint)(value ? 3 : 0));
+            ObjC.Call(_handle, "setLevel:", value ? 3 : 0);
         }
     }
 
@@ -265,7 +265,7 @@ public sealed unsafe partial class CocoaWindow : Window
         get
         {
             EnsureNotDestroyed();
-            var frame = System.Runtime.InteropServices.Marshal.PtrToStructure<CGRect>(ObjC.Call(_handle, "frame"));
+            var frame = Marshal.PtrToStructure<CGRect>(ObjC.Call(_handle, "frame"));
             return new((int)frame.Origin.X, (int)frame.Origin.Y);
         }
         set
@@ -281,7 +281,7 @@ public sealed unsafe partial class CocoaWindow : Window
         get
         {
             EnsureNotDestroyed();
-            var frame = System.Runtime.InteropServices.Marshal.PtrToStructure<CGRect>(ObjC.Call(_handle, "frame"));
+            var frame = Marshal.PtrToStructure<CGRect>(ObjC.Call(_handle, "frame"));
             return new((int)frame.Size.Width, (int)frame.Size.Height);
         }
         set

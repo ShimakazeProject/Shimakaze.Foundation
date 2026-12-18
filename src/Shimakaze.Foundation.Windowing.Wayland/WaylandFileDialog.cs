@@ -29,7 +29,7 @@ internal sealed class WaylandFileDialog : IFileDialog
         if (!string.IsNullOrEmpty(options.InitialDirectory))
             args.Add($"--filename={AppendTrailingSeparator(options.InitialDirectory)}");
 
-        foreach (FileDialogFilter filter in options.Filters)
+        foreach (var filter in options.Filters)
             args.Add($"--file-filter={BuildZenityFilter(filter)}");
 
         string? output = RunDialog("zenity", args) ?? RunKdialogOpenFile(options);
@@ -51,7 +51,7 @@ internal sealed class WaylandFileDialog : IFileDialog
         if (!string.IsNullOrEmpty(initialPath))
             args.Add($"--filename={initialPath}");
 
-        foreach (FileDialogFilter filter in options.Filters)
+        foreach (var filter in options.Filters)
             args.Add($"--file-filter={BuildZenityFilter(filter)}");
 
         string? output = RunDialog("zenity", args) ?? RunKdialogSaveFile(options);
@@ -137,7 +137,7 @@ internal sealed class WaylandFileDialog : IFileDialog
             foreach (string arg in arguments)
                 startInfo.ArgumentList.Add(arg);
 
-            using Process? process = Process.Start(startInfo);
+            using var process = Process.Start(startInfo);
             if (process is null)
                 return null;
 
@@ -153,7 +153,7 @@ internal sealed class WaylandFileDialog : IFileDialog
 
     private static string BuildZenityFilter(FileDialogFilter filter)
     {
-        List<string> patterns = new(filter.Extensions.Count);
+        List<string> patterns = [with(filter.Extensions.Count)];
         foreach (string ext in filter.Extensions)
             patterns.Add($"*.{ext.TrimStart('.')}");
 

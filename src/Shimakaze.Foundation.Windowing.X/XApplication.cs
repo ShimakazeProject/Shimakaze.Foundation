@@ -131,14 +131,18 @@ public sealed class XApplication : Application
                     continue;
 
                 if (xevent.Type is X11.SelectionRequest)
+                {
                     _clipboard.ProcessSelectionRequest(in xevent.SelectionRequest);
+                }
                 else if (xevent.Type is X11.KeyPress
                     && xevent.Any.Window == X11.XDefaultRootWindow(Display))
                 {
                     HandleRootKeyPress(in xevent.Key);
                 }
                 else if (Windows.TryGetValue(xevent.Any.Window, out var window))
+                {
                     window.ProcessEvent(in xevent);
+                }
             }
 
             if (!worked)
@@ -154,14 +158,14 @@ public sealed class XApplication : Application
 
         List<MonitorInfo> monitors = [];
         nuint root = X11.XDefaultRootWindow(Display);
-        X11.XRRMonitorInfo* xMonitors = X11.XRRGetMonitors(Display, root, true, out int count);
+        var xMonitors = X11.XRRGetMonitors(Display, root, true, out int count);
         if (xMonitors is not null)
         {
             try
             {
                 for (int i = 0; i < count; i++)
                 {
-                    X11.XRRMonitorInfo info = xMonitors[i];
+                    var info = xMonitors[i];
                     string name = string.Empty;
                     if (info.Name is not 0)
                     {
@@ -298,17 +302,23 @@ public sealed class XApplication : Application
     }
 
     private static nuint MapKeyToKeySym(Key key)
-        => key switch
-        {
-            >= Key.A and <= Key.Z => (nuint)('a' + (key - Key.A)),
-            >= Key.F1 and <= Key.F12 => (nuint)(0xFFBE + (key - Key.F1)),
-            Key.Escape => 0xFF1B,
-            Key.Enter => 0xFF0D,
-            Key.Tab => 0xFF09,
-            Key.Space => 0x0020,
-            Key.Backspace => 0xFF08,
-            _ => 0
-        };
+    {
+        if (key is >= Key.A and <= Key.Z)
+            return (nuint)('a' + (key - Key.A));
+        if (key is >= Key.F1 and <= Key.F12)
+            return (nuint)(0xFFBE + (key - Key.F1));
+        if (key is Key.Escape)
+            return 0xFF1B;
+        if (key is Key.Enter)
+            return 0xFF0D;
+        if (key is Key.Tab)
+            return 0xFF09;
+        if (key is Key.Space)
+            return 0x0020;
+        if (key is Key.Backspace)
+            return 0xFF08;
+        return 0;
+    }
 
     private static string? RunGSettings(string arguments)
     {
@@ -322,7 +332,7 @@ public sealed class XApplication : Application
                 CreateNoWindow = true
             };
 
-            using Process? process = Process.Start(startInfo);
+            using var process = Process.Start(startInfo);
             if (process is null)
                 return null;
 

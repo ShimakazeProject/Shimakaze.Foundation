@@ -35,7 +35,7 @@ internal static class WaylandInput
     public static Key MapEvdevKey(uint key) => key switch
     {
         1 => Key.Escape,
-        >= 2 and <= 10 => (Key)(Key.D1 + (byte)(key - 2)),
+        >= 2 and <= 10 => Key.D1 + (byte)(key - 2),
         11 => Key.D0,
         12 => Key.Minus,
         13 => Key.Equal,
@@ -83,10 +83,10 @@ internal static class WaylandInput
         56 => Key.LeftAlt,
         57 => Key.Space,
         58 => Key.CapsLock,
-        >= 59 and <= 68 => (Key)(Key.F1 + (byte)(key - 59)),
+        >= 59 and <= 68 => Key.F1 + (byte)(key - 59),
         87 => Key.F11,
         88 => Key.F12,
-        >= 183 and <= 194 => (Key)(Key.F13 + (byte)(key - 183)),
+        >= 183 and <= 194 => Key.F13 + (byte)(key - 183),
         97 => Key.RightControl,
         100 => Key.RightAlt,
         102 => Key.Home,

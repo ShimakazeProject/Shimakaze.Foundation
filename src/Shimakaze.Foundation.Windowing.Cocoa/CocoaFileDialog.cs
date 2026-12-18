@@ -36,7 +36,7 @@ internal sealed class CocoaFileDialog : IFileDialog
             return [];
 
         nint count = ObjC.Call(urls, "count");
-        List<string> results = new((int)count);
+        List<string> results = [with((int)count)];
         for (int i = 0; i < (int)count; i++)
         {
             nint url = ObjC.Call(urls, "objectAtIndex:", (nuint)i);

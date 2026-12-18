@@ -55,7 +55,7 @@ public sealed class Win32Application : Application
     public override unsafe IReadOnlyList<MonitorInfo> GetMonitors()
     {
         List<MonitorInfo> monitors = [];
-        GCHandle handle = GCHandle.Alloc(monitors);
+        var handle = GCHandle.Alloc(monitors);
         try
         {
             PInvoke.EnumDisplayMonitors(
@@ -130,7 +130,7 @@ public sealed class Win32Application : Application
     /// <inheritdoc />
     public override bool RegisterHotkey(int id, Key key, KeyModifiers modifiers)
     {
-        HOT_KEY_MODIFIERS winModifiers = HOT_KEY_MODIFIERS.MOD_NOREPEAT;
+        var winModifiers = HOT_KEY_MODIFIERS.MOD_NOREPEAT;
         if ((modifiers & KeyModifiers.Alt) is not 0)
             winModifiers |= HOT_KEY_MODIFIERS.MOD_ALT;
         if ((modifiers & KeyModifiers.Control) is not 0)
@@ -181,7 +181,7 @@ public sealed class Win32Application : Application
     /// </summary>
     internal void NotifyThemeChanged()
     {
-        SystemTheme current = ReadSystemTheme();
+        var current = ReadSystemTheme();
         if (current == _lastTheme)
             return;
 
@@ -226,12 +226,12 @@ public sealed class Win32Application : Application
             return true;
 
         string name = info.szDevice.ToString();
-        Rectangle bounds = Rectangle.FromLTRB(
+        var bounds = Rectangle.FromLTRB(
             info.monitorInfo.rcMonitor.left,
             info.monitorInfo.rcMonitor.top,
             info.monitorInfo.rcMonitor.right,
             info.monitorInfo.rcMonitor.bottom);
-        Rectangle workingArea = Rectangle.FromLTRB(
+        var workingArea = Rectangle.FromLTRB(
             info.monitorInfo.rcWork.left,
             info.monitorInfo.rcWork.top,
             info.monitorInfo.rcWork.right,

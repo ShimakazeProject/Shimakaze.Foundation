@@ -15,8 +15,6 @@ internal sealed unsafe class XTrayIcon : ITrayIcon
 
     private readonly XApplication _application;
     private nuint _trayWindow;
-    private string _tooltip = string.Empty;
-    private bool _isVisible;
     private bool _isDocked;
 
     /// <summary>
@@ -57,26 +55,26 @@ internal sealed unsafe class XTrayIcon : ITrayIcon
     /// <inheritdoc />
     public string Tooltip
     {
-        get => _tooltip;
+        get;
         set
         {
-            _tooltip = value ?? string.Empty;
+            field = value ?? string.Empty;
             nint display = _application.Display;
             if (display is not 0 && _trayWindow is not 0)
-                _ = X11.XStoreName(display, _trayWindow, _tooltip);
+                _ = X11.XStoreName(display, _trayWindow, field);
         }
-    }
+    } = string.Empty;
 
     /// <inheritdoc />
     public bool IsVisible
     {
-        get => _isVisible;
+        get;
         set
         {
-            if (_isVisible == value)
+            if (field == value)
                 return;
 
-            _isVisible = value;
+            field = value;
             nint display = _application.Display;
             if (display is 0 || _trayWindow is 0)
                 return;

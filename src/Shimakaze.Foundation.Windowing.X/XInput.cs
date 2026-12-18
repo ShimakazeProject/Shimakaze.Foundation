@@ -34,12 +34,12 @@ internal static class XInput
 
     public static Key MapKeySym(nuint keySym) => keySym switch
     {
-        >= 0x61 and <= 0x7A => (Key)(Key.A + (byte)(keySym - 0x61)), // 'a'..'z'
-        >= 0x41 and <= 0x5A => (Key)(Key.A + (byte)(keySym - 0x41)), // 'A'..'Z'
-        >= 0x31 and <= 0x39 => (Key)(Key.D1 + (byte)(keySym - 0x31)), // '1'..'9'
+        >= 0x61 and <= 0x7A => Key.A + (byte)(keySym - 0x61), // 'a'..'z'
+        >= 0x41 and <= 0x5A => Key.A + (byte)(keySym - 0x41), // 'A'..'Z'
+        >= 0x31 and <= 0x39 => Key.D1 + (byte)(keySym - 0x31), // '1'..'9'
         0x30 => Key.D0,
-        >= 0xFFBE and <= 0xFFC9 => (Key)(Key.F1 + (byte)(keySym - 0xFFBE)), // XK_F1..XK_F12
-        >= 0xFFCA and <= 0xFFD5 => (Key)(Key.F13 + (byte)(keySym - 0xFFCA)), // XK_F13..XK_F24
+        >= 0xFFBE and <= 0xFFC9 => Key.F1 + (byte)(keySym - 0xFFBE), // XK_F1..XK_F12
+        >= 0xFFCA and <= 0xFFD5 => Key.F13 + (byte)(keySym - 0xFFCA), // XK_F13..XK_F24
         0xFF08 => Key.Backspace,
         0xFF09 => Key.Tab,
         0xFF0D => Key.Enter,

@@ -24,12 +24,12 @@ internal sealed class Win32MessageBox : IMessageBox
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(title);
 
-        HWND hwndOwner = owner is Win32Window win32Window
+        var hwndOwner = owner is Win32Window win32Window
             ? new HWND((void*)win32Window.Handle)
             : HWND.Null;
 
-        MESSAGEBOX_STYLE style = MapButtons(buttons) | MapIcon(icon);
-        MESSAGEBOX_RESULT result = PInvoke.MessageBox(hwndOwner, message, title, style);
+        var style = MapButtons(buttons) | MapIcon(icon);
+        var result = PInvoke.MessageBox(hwndOwner, message, title, style);
 
         return result switch
         {
@@ -40,7 +40,7 @@ internal sealed class Win32MessageBox : IMessageBox
             MESSAGEBOX_RESULT.IDABORT => MessageBoxResult.Abort,
             MESSAGEBOX_RESULT.IDRETRY => MessageBoxResult.Retry,
             MESSAGEBOX_RESULT.IDIGNORE => MessageBoxResult.Ignore,
-            _ => MessageBoxResult.None
+            MESSAGEBOX_RESULT.IDCLOSE or MESSAGEBOX_RESULT.IDHELP or MESSAGEBOX_RESULT.IDTRYAGAIN or MESSAGEBOX_RESULT.IDCONTINUE or MESSAGEBOX_RESULT.IDASYNC or MESSAGEBOX_RESULT.IDTIMEOUT or _ => MessageBoxResult.None
         };
     }
 
@@ -81,6 +81,6 @@ internal sealed class Win32MessageBox : IMessageBox
             MessageBoxIcon.Warning => MESSAGEBOX_STYLE.MB_ICONWARNING,
             MessageBoxIcon.Error => MESSAGEBOX_STYLE.MB_ICONERROR,
             MessageBoxIcon.Question => MESSAGEBOX_STYLE.MB_ICONQUESTION,
-            _ => 0
+            MessageBoxIcon.None or _ => 0
         };
 }

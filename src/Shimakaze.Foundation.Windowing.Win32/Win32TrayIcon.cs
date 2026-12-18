@@ -22,12 +22,10 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
 
     private static readonly ConcurrentDictionary<nint, Win32TrayIcon> Instances = new();
     private static readonly WNDPROC StaticWndProc = WndProcCallback;
-    private static bool _classRegistered;
+    private static bool s_classRegistered;
 
     private HWND _hwnd;
     private HICON _icon;
-    private string _tooltip = string.Empty;
-    private bool _isVisible;
     private bool _isAdded;
     private bool _disposed;
 
@@ -63,25 +61,25 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
     /// <inheritdoc />
     public string Tooltip
     {
-        get => _tooltip;
+        get;
         set
         {
-            _tooltip = value ?? string.Empty;
+            field = value ?? string.Empty;
             if (_isAdded)
                 UpdateNotifyIcon(NOTIFY_ICON_MESSAGE.NIM_MODIFY);
         }
-    }
+    } = string.Empty;
 
     /// <inheritdoc />
     public bool IsVisible
     {
-        get => _isVisible;
+        get;
         set
         {
-            if (_isVisible == value)
+            if (field == value)
                 return;
 
-            _isVisible = value;
+            field = value;
             if (value)
             {
                 if (!_isAdded)
@@ -106,11 +104,11 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
     {
         ArgumentNullException.ThrowIfNull(rgbaData);
 
-        HICON newIcon = Win32Window.CreateIconOrCursor(rgbaData, width, height, true, 0, 0);
+        var newIcon = Win32Window.CreateIconOrCursor(rgbaData, width, height, true, 0, 0);
         if (newIcon.IsNull)
             return;
 
-        HICON oldIcon = _icon;
+        var oldIcon = _icon;
         _icon = newIcon;
 
         if (_isAdded)
@@ -155,19 +153,19 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
 
         NOTIFYICONDATAW data = new()
         {
-            cbSize = (uint)Unsafe.SizeOf<NOTIFYICONDATAW>(),
-            hWnd = _hwnd,
-            uID = 1,
-            uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_MESSAGE | NOTIFY_ICON_DATA_FLAGS.NIF_ICON | NOTIFY_ICON_DATA_FLAGS.NIF_TIP,
-            uCallbackMessage = TrayCallbackMessage,
-            hIcon = _icon
+            CbSize = (uint)Unsafe.SizeOf<NOTIFYICONDATAW>(),
+            HWND = _hwnd,
+            UID = 1,
+            UFlags = NOTIFY_ICON_DATA_FLAGS.NIF_MESSAGE | NOTIFY_ICON_DATA_FLAGS.NIF_ICON | NOTIFY_ICON_DATA_FLAGS.NIF_TIP,
+            UCallbackMessage = TrayCallbackMessage,
+            HICON = _icon
         };
 
-        if (!string.IsNullOrEmpty(_tooltip))
+        if (!string.IsNullOrEmpty(Tooltip))
         {
-            int maxLen = Math.Min(_tooltip.Length, 127);
-            _tooltip.AsSpan(0, maxLen).CopyTo(new Span<char>(data.szTip, 128));
-            data.szTip[maxLen] = '\0';
+            int maxLen = Math.Min(Tooltip.Length, 127);
+            Tooltip.AsSpan(0, maxLen).CopyTo(new Span<char>(data.SzTip, 128));
+            data.SzTip[maxLen] = '\0';
         }
 
         return Shell_NotifyIconW((uint)message, ref data);
@@ -175,7 +173,7 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
 
     private static void EnsureClassRegistered()
     {
-        if (_classRegistered)
+        if (s_classRegistered)
             return;
 
         HINSTANCE hInstance = new(PInvoke.GetModuleHandle((PCWSTR)null).Value);
@@ -190,7 +188,7 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
             };
 
             PInvoke.RegisterClassEx(in wc);
-            _classRegistered = true;
+            s_classRegistered = true;
         }
     }
 
@@ -217,20 +215,20 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NOTIFYICONDATAW
     {
-        public uint cbSize;
-        public HWND hWnd;
-        public uint uID;
-        public NOTIFY_ICON_DATA_FLAGS uFlags;
-        public uint uCallbackMessage;
-        public HICON hIcon;
-        public fixed char szTip[128];
-        public uint dwState;
-        public uint dwStateMask;
-        public fixed char szInfo[256];
-        public uint uTimeoutOrVersion;
-        public fixed char szInfoTitle[64];
-        public uint dwInfoFlags;
-        public Guid guidItem;
-        public HICON hBalloonIcon;
+        public uint CbSize;
+        public HWND HWND;
+        public uint UID;
+        public NOTIFY_ICON_DATA_FLAGS UFlags;
+        public uint UCallbackMessage;
+        public HICON HICON;
+        public fixed char SzTip[128];
+        public uint DwState;
+        public uint DwStateMask;
+        public fixed char SzInfo[256];
+        public uint UTimeoutOrVersion;
+        public fixed char SzInfoTitle[64];
+        public uint DwInfoFlags;
+        public Guid GuidItem;
+        public HICON HBalloonIcon;
     }
 }

@@ -275,7 +275,7 @@ public sealed unsafe class WaylandApplication : Application
                 startInfo.ArgumentList.Add("org.gnome.desktop.interface");
                 startInfo.ArgumentList.Add("color-scheme");
 
-                using Process? process = Process.Start(startInfo);
+                using var process = Process.Start(startInfo);
                 if (process is null)
                     return SystemTheme.Unknown;
 
@@ -305,7 +305,7 @@ public sealed unsafe class WaylandApplication : Application
         for (int i = 0; i < _outputOrder.Count; i++)
         {
             nint handle = _outputOrder[i];
-            if (!_outputs.TryGetValue(handle, out WaylandOutputState? state))
+            if (!_outputs.TryGetValue(handle, out var state))
                 continue;
 
             Rectangle bounds = new(state.X, state.Y, state.Width, state.Height);
@@ -443,7 +443,7 @@ public sealed unsafe class WaylandApplication : Application
         for (int i = app._outputOrder.Count - 1; i >= 0; i--)
         {
             nint handle = app._outputOrder[i];
-            if (app._outputs.TryGetValue(handle, out WaylandOutputState? state) && state.GlobalName == name)
+            if (app._outputs.TryGetValue(handle, out var state) && state.GlobalName == name)
             {
                 _ = app._outputs.Remove(handle);
                 app._outputOrder.RemoveAt(i);
@@ -496,7 +496,7 @@ public sealed unsafe class WaylandApplication : Application
         if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
             return;
 
-        if (!app.Windows.TryGetValue(surface, out WaylandWindow? window))
+        if (!app.Windows.TryGetValue(surface, out var window))
             return;
 
         app._imeWindow = window;
@@ -588,7 +588,7 @@ public sealed unsafe class WaylandApplication : Application
         if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
             return;
 
-        if (!app._outputs.TryGetValue(output, out WaylandOutputState? state))
+        if (!app._outputs.TryGetValue(output, out var state))
             return;
 
         state.X = x;
@@ -607,7 +607,7 @@ public sealed unsafe class WaylandApplication : Application
         if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
             return;
 
-        if (!app._outputs.TryGetValue(output, out WaylandOutputState? state))
+        if (!app._outputs.TryGetValue(output, out var state))
             return;
 
         if ((flags & 1u) is not 0)
@@ -624,7 +624,7 @@ public sealed unsafe class WaylandApplication : Application
         if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
             return;
 
-        if (app._outputs.TryGetValue(output, out WaylandOutputState? state))
+        if (app._outputs.TryGetValue(output, out var state))
             state.Done = true;
     }
 
@@ -634,7 +634,7 @@ public sealed unsafe class WaylandApplication : Application
         if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
             return;
 
-        if (app._outputs.TryGetValue(output, out WaylandOutputState? state) && factor > 0)
+        if (app._outputs.TryGetValue(output, out var state) && factor > 0)
             state.Scale = factor;
     }
 
@@ -645,7 +645,7 @@ public sealed unsafe class WaylandApplication : Application
             return;
 
         string? outputName = Marshal.PtrToStringUTF8((nint)name);
-        if (outputName is not null && app._outputs.TryGetValue(output, out WaylandOutputState? state))
+        if (outputName is not null && app._outputs.TryGetValue(output, out var state))
             state.Name = outputName;
     }
 

@@ -39,7 +39,7 @@ internal sealed class CocoaMessageBox : IMessageBox
     {
         MessageBoxIcon.Warning => 0,
         MessageBoxIcon.Error => 2,
-        _ => 1,
+        MessageBoxIcon.None or MessageBoxIcon.Information or MessageBoxIcon.Question or _ => 1,
     };
 
     private static void AddButtons(nint alert, MessageBoxButtons buttons)
@@ -70,6 +70,8 @@ internal sealed class CocoaMessageBox : IMessageBox
                 ObjC.Call(alert, "addButtonWithTitle:", "Abort");
                 ObjC.Call(alert, "addButtonWithTitle:", "Retry");
                 ObjC.Call(alert, "addButtonWithTitle:", "Ignore");
+                break;
+            default:
                 break;
         }
     }
