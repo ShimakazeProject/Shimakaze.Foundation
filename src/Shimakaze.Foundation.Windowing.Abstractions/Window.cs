@@ -182,6 +182,44 @@ public abstract class Window : IDisposable
     public virtual bool IsFullscreen { get; set; }
 
     /// <summary>
+    /// 设置窗口的图标（RGBA32 像素数据）。
+    /// </summary>
+    /// <param name="rgbaData">
+    /// RGBA32 格式的像素字节数据（长度应为 <c>width * height * 4</c>）。
+    /// </param>
+    /// <param name="width">
+    /// 图标宽度（像素）。
+    /// </param>
+    /// <param name="height">
+    /// 图标高度（像素）。
+    /// </param>
+    public virtual void SetIcon(byte[] rgbaData, int width, int height)
+    {
+    }
+
+    /// <summary>
+    /// 为窗口设置自定义鼠标光标（RGBA32 像素数据）。
+    /// </summary>
+    /// <param name="rgbaData">
+    /// RGBA32 格式的像素字节数据（长度应为 <c>width * height * 4</c>）。
+    /// </param>
+    /// <param name="width">
+    /// 光标宽度（像素）。
+    /// </param>
+    /// <param name="height">
+    /// 光标高度（像素）。
+    /// </param>
+    /// <param name="hotX">
+    /// 光标热点的 X 坐标。
+    /// </param>
+    /// <param name="hotY">
+    /// 光标热点的 Y 坐标。
+    /// </param>
+    public virtual void SetCustomCursor(byte[] rgbaData, int width, int height, int hotX = 0, int hotY = 0)
+    {
+    }
+
+    /// <summary>
     /// 引发 <see cref="FileDrop"/> 事件。
     /// </summary>
     /// <param name="e">
