@@ -37,6 +37,8 @@ public sealed unsafe partial class Win32Window : Window
     private bool _isFullscreen;
     private WINDOWPLACEMENT _savedPlacement = new() { length = (uint)Unsafe.SizeOf<WINDOWPLACEMENT>() };
     private WINDOW_STYLE _savedStyle;
+    private HICON _customIcon;
+    private HCURSOR _customCursor;
 
     /// <summary>
     /// 初始化 <see cref="Win32Window"/> 类的新实例并创建底层 Win32 窗口。
@@ -408,6 +410,18 @@ public sealed unsafe partial class Win32Window : Window
             _hwnd = HWND.Null;
         }
 
+        if (!_customIcon.IsNull)
+        {
+            PInvoke.DestroyIcon(_customIcon);
+            _customIcon = HICON.Null;
+        }
+
+        if (!_customCursor.IsNull)
+        {
+            PInvoke.DestroyCursor(_customCursor);
+            _customCursor = HCURSOR.Null;
+        }
+
         base.Dispose(disposing);
     }
 
@@ -431,6 +445,135 @@ public sealed unsafe partial class Win32Window : Window
             DWMWINDOWATTRIBUTE.DWMWA_USE_IMMERSIVE_DARK_MODE,
             &useDarkMode,
             (uint)sizeof(BOOL));
+    }
+
+    /// <inheritdoc />
+    public override void SetIcon(byte[] rgbaData, int width, int height)
+    {
+        ArgumentNullException.ThrowIfNull(rgbaData);
+
+        HICON newIcon = CreateIconOrCursor(rgbaData, width, height, true, 0, 0);
+        if (newIcon.IsNull)
+            return;
+
+        HICON oldIcon = _customIcon;
+        _customIcon = newIcon;
+
+        PInvoke.SendMessage(_hwnd, PInvoke.WM_SETICON, new WPARAM(PInvoke.ICON_BIG), new LPARAM((nint)newIcon.Value));
+        PInvoke.SendMessage(_hwnd, PInvoke.WM_SETICON, new WPARAM(PInvoke.ICON_SMALL), new LPARAM((nint)newIcon.Value));
+
+        if (!oldIcon.IsNull)
+            PInvoke.DestroyIcon(oldIcon);
+    }
+
+    /// <inheritdoc />
+    public override void SetCustomCursor(byte[] rgbaData, int width, int height, int hotX = 0, int hotY = 0)
+    {
+        ArgumentNullException.ThrowIfNull(rgbaData);
+
+        HICON handle = CreateIconOrCursor(rgbaData, width, height, false, hotX, hotY);
+        if (handle.IsNull)
+            return;
+
+        HCURSOR newCursor = new(handle.Value);
+        HCURSOR oldCursor = _customCursor;
+        _customCursor = newCursor;
+
+        PInvoke.SetCursor(newCursor);
+
+        if (!oldCursor.IsNull)
+            PInvoke.DestroyCursor(oldCursor);
+    }
+
+    /// <summary>
+    /// 从 RGBA 像素数据创建 Win32 图标或光标句柄。
+    /// </summary>
+    /// <param name="rgbaData">
+    /// RGBA 格式的像素字节数组。
+    /// </param>
+    /// <param name="width">
+    /// 图像宽度（像素）。
+    /// </param>
+    /// <param name="height">
+    /// 图像高度（像素）。
+    /// </param>
+    /// <param name="isIcon">
+    /// 如果为 <see langword="true"/> 则创建图标；否则创建光标。
+    /// </param>
+    /// <param name="hotX">
+    /// 光标热点 X 坐标。
+    /// </param>
+    /// <param name="hotY">
+    /// 光标热点 Y 坐标。
+    /// </param>
+    /// <returns>
+    /// 创建的 <see cref="HICON"/> 句柄；失败时返回 <see cref="HICON.Null"/>。
+    /// </returns>
+    private static HICON CreateIconOrCursor(byte[] rgbaData, int width, int height, bool isIcon, int hotX, int hotY)
+    {
+        if (width <= 0 || height <= 0 || rgbaData.Length < width * height * 4)
+            return HICON.Null;
+
+        BITMAPINFO bmi = new()
+        {
+            bmiHeader = new BITMAPINFOHEADER
+            {
+                biSize = (uint)Unsafe.SizeOf<BITMAPINFOHEADER>(),
+                biWidth = width,
+                biHeight = -height,
+                biPlanes = 1,
+                biBitCount = 32,
+                biCompression = 0
+            }
+        };
+
+        void* bits = null;
+        HBITMAP hbmColor = PInvoke.CreateDIBSection(HDC.Null, &bmi, DIB_USAGE.DIB_RGB_COLORS, &bits, HANDLE.Null, 0);
+        if (hbmColor.IsNull || bits is null)
+            return HICON.Null;
+
+        byte* dst = (byte*)bits;
+        int pixelCount = width * height;
+        for (int i = 0; i < pixelCount; i++)
+        {
+            int offset = i * 4;
+            dst[offset] = rgbaData[offset + 2];
+            dst[offset + 1] = rgbaData[offset + 1];
+            dst[offset + 2] = rgbaData[offset];
+            dst[offset + 3] = rgbaData[offset + 3];
+        }
+
+        HBITMAP hbmMask = PInvoke.CreateBitmap(width, height, 1, 1, null);
+        if (hbmMask.IsNull)
+        {
+            PInvoke.DeleteObject(hbmColor);
+            return HICON.Null;
+        }
+
+        try
+        {
+            ICONINFO iconInfo = new()
+            {
+                fIcon = isIcon,
+                xHotspot = (uint)hotX,
+                yHotspot = (uint)hotY,
+                hbmMask = hbmMask,
+                hbmColor = hbmColor
+            };
+
+            using var safeHandle = PInvoke.CreateIconIndirect(in iconInfo);
+            if (safeHandle.IsInvalid)
+                return HICON.Null;
+
+            HICON result = new(safeHandle.DangerousGetHandle());
+            safeHandle.SetHandleAsInvalid();
+            return result;
+        }
+        finally
+        {
+            PInvoke.DeleteObject(hbmColor);
+            PInvoke.DeleteObject(hbmMask);
+        }
     }
 
     /// <summary>
@@ -507,6 +650,14 @@ public sealed unsafe partial class Win32Window : Window
                         minMaxInfo->ptMaxTrackSize.Y = _maxSize.Height;
                 }
                 return default;
+
+            case PInvoke.WM_SETCURSOR:
+                if ((ushort)(lParam.Value & 0xFFFF) is 1 && !_customCursor.IsNull)
+                {
+                    PInvoke.SetCursor(_customCursor);
+                    return new LRESULT(1);
+                }
+                break;
 
             case PInvoke.WM_SETTINGCHANGE:
                 if (lParam.Value is not 0 && Marshal.PtrToStringUni(lParam.Value) == "ImmersiveColorSet")
