@@ -8,12 +8,14 @@ using System.Threading;
 
 using Microsoft.Win32;
 
+using Shimakaze.Foundation.Windowing.Input;
 using Shimakaze.Foundation.Windowing.Threading;
 
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.UI.HiDpi;
+using Windows.Win32.UI.Input.KeyboardAndMouse;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Shimakaze.Foundation.Windowing.Win32;
@@ -32,6 +34,7 @@ public sealed class Win32Application(Dispatcher? dispatcher = null) : Applicatio
     private readonly Win32Clipboard _clipboard = new();
     private readonly Win32FileDialog _fileDialog = new();
     private readonly Win32MessageBox _messageBox = new();
+    private readonly Dictionary<int, (Key Key, KeyModifiers Modifiers)> _hotkeys = [];
     private SystemTheme _lastTheme = ReadSystemTheme();
 
     /// <inheritdoc />
@@ -95,6 +98,13 @@ public sealed class Win32Application(Dispatcher? dispatcher = null) : Applicatio
                 if (message.message is PInvoke.WM_QUIT)
                     break;
 
+                if (message.message is PInvoke.WM_HOTKEY)
+                {
+                    int id = (int)message.wParam.Value;
+                    if (_hotkeys.TryGetValue(id, out var hotkey))
+                        OnHotkeyPressed(new(id, hotkey.Key, hotkey.Modifiers));
+                }
+
                 PInvoke.TranslateMessage(message);
                 PInvoke.DispatchMessage(message);
             }
@@ -102,6 +112,34 @@ public sealed class Win32Application(Dispatcher? dispatcher = null) : Applicatio
             if (!worked)
                 Thread.Sleep(1);
         }
+    }
+
+    /// <inheritdoc />
+    public override bool RegisterHotkey(int id, Key key, KeyModifiers modifiers)
+    {
+        HOT_KEY_MODIFIERS winModifiers = HOT_KEY_MODIFIERS.MOD_NOREPEAT;
+        if ((modifiers & KeyModifiers.Alt) is not 0)
+            winModifiers |= HOT_KEY_MODIFIERS.MOD_ALT;
+        if ((modifiers & KeyModifiers.Control) is not 0)
+            winModifiers |= HOT_KEY_MODIFIERS.MOD_CONTROL;
+        if ((modifiers & KeyModifiers.Shift) is not 0)
+            winModifiers |= HOT_KEY_MODIFIERS.MOD_SHIFT;
+        if ((modifiers & KeyModifiers.Super) is not 0)
+            winModifiers |= HOT_KEY_MODIFIERS.MOD_WIN;
+
+        uint vk = (uint)key;
+        if (!PInvoke.RegisterHotKey(HWND.Null, id, winModifiers, vk))
+            return false;
+
+        _hotkeys[id] = (key, modifiers);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public override bool UnregisterHotkey(int id)
+    {
+        _hotkeys.Remove(id);
+        return PInvoke.UnregisterHotKey(HWND.Null, id);
     }
 
     /// <inheritdoc />
