@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Runtime.Versioning;
 
@@ -25,6 +26,23 @@ public sealed class CocoaApplication : Application
 
     /// <inheritdoc />
     public override IMessageBox? MessageBox => _messageBox;
+
+    /// <inheritdoc />
+    public override SystemTheme SystemTheme
+    {
+        get
+        {
+            nint appearance = ObjC.Call(_handle, "effectiveAppearance");
+            if (appearance is 0)
+                return SystemTheme.Light;
+
+            nint nsName = ObjC.Call(appearance, "name");
+            string? name = NSStringMarshaller.ConvertToManaged(nsName);
+            return name?.Contains("Dark", StringComparison.OrdinalIgnoreCase) is true
+                ? SystemTheme.Dark
+                : SystemTheme.Light;
+        }
+    }
 
     /// <summary>
     /// 初始化 <see cref="CocoaApplication"/> 类的新实例。
