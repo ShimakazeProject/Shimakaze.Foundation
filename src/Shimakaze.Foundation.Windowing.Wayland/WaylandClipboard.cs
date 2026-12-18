@@ -18,6 +18,8 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 {
     private const string Utf8MimeType = "text/plain;charset=utf-8";
     private const string PlainMimeType = "text/plain";
+    private const string HtmlMimeType = "text/html";
+    private const string PngMimeType = "image/png";
 
     private readonly WaylandApplication _application;
     private readonly GCHandle _selfHandle;
@@ -25,11 +27,11 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     private readonly nint* _dataOfferListener;
     private readonly nint* _dataSourceListener;
     private readonly Dictionary<nint, HashSet<string>> _offerMimeTypes = [];
+    private readonly Dictionary<string, byte[]> _pendingData = [];
 
     private nint _dataDevice;
     private nint _currentOffer;
     private nint _currentSource;
-    private string _pendingText = string.Empty;
 
     /// <summary>
     /// 初始化 <see cref="WaylandClipboard"/> 类的新实例。
@@ -65,6 +67,16 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     }
 
     /// <summary>
+    /// 获取一个值，指示当前平台是否支持 HTML 富文本剪贴板操作。
+    /// </summary>
+    public bool IsHtmlSupported => true;
+
+    /// <summary>
+    /// 获取一个值，指示当前平台是否支持图像剪贴板操作。
+    /// </summary>
+    public bool IsImageSupported => true;
+
+    /// <summary>
     /// 从剪贴板获取纯文本内容。
     /// </summary>
     /// <returns>
@@ -72,54 +84,8 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     /// </returns>
     public string? GetText()
     {
-        EnsureDataDevice();
-        if (_application.Display is 0)
-            return null;
-
-        _ = WaylandClient.wl_display_roundtrip(_application.Display);
-        if (_currentOffer is 0 || !_offerMimeTypes.TryGetValue(_currentOffer, out var mimeTypes))
-            return null;
-
-        string? selectedMime = null;
-        if (mimeTypes.Contains(Utf8MimeType))
-            selectedMime = Utf8MimeType;
-        else if (mimeTypes.Contains(PlainMimeType))
-            selectedMime = PlainMimeType;
-
-        if (selectedMime is null)
-            return null;
-
-        int* fds = stackalloc int[2];
-        if (pipe(fds) is not 0)
-            return null;
-
-        _ = WaylandClient.wl_proxy_marshal_flags(
-            _currentOffer,
-            1,
-            null,
-            WaylandClient.wl_proxy_get_version(_currentOffer),
-            0,
-            selectedMime,
-            fds[1]);
-        _ = close(fds[1]);
-        _ = WaylandClient.wl_display_flush(_application.Display);
-
-        using MemoryStream ms = new();
-        byte[] buffer = new byte[4096];
-        fixed (byte* ptr = buffer)
-        {
-            while (true)
-            {
-                nint bytesRead = read(fds[0], ptr, (nuint)buffer.Length);
-                if (bytesRead <= 0)
-                    break;
-
-                ms.Write(buffer, 0, (int)bytesRead);
-            }
-        }
-
-        _ = close(fds[0]);
-        return Encoding.UTF8.GetString(ms.ToArray());
+        byte[]? bytes = ReceiveBytes(Utf8MimeType, PlainMimeType);
+        return bytes is null ? null : Encoding.UTF8.GetString(bytes);
     }
 
     /// <summary>
@@ -131,31 +97,52 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     public void SetText(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        EnsureDataDevice();
-        if (_application.DataDeviceManager is 0 || _dataDevice is 0)
-            return;
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        SetData((Utf8MimeType, bytes), (PlainMimeType, bytes));
+    }
 
-        _pendingText = text;
-        if (_currentSource is not 0)
-        {
-            WaylandClient.wl_proxy_destroy(_currentSource);
-            _currentSource = 0;
-        }
+    /// <summary>
+    /// 从剪贴板获取 HTML 富文本内容。
+    /// </summary>
+    /// <returns>
+    /// 剪贴板中的 HTML 文本；如果剪贴板为空或不包含 HTML，则返回 <see langword="null"/>。
+    /// </returns>
+    public string? GetHtml()
+    {
+        byte[]? bytes = ReceiveBytes(HtmlMimeType);
+        return bytes is null ? null : Encoding.UTF8.GetString(bytes);
+    }
 
-        _currentSource = WaylandClient.wl_proxy_marshal_flags(
-            _application.DataDeviceManager,
-            0,
-            WaylandInterfaces.WlDataSource,
-            WaylandClient.wl_proxy_get_version(_application.DataDeviceManager),
-            0);
-        if (_currentSource is 0)
-            return;
+    /// <summary>
+    /// 将 HTML 富文本内容写入剪贴板。
+    /// </summary>
+    /// <param name="html">
+    /// 要写入剪贴板的 HTML 文本。
+    /// </param>
+    public void SetHtml(string html)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        SetData((HtmlMimeType, Encoding.UTF8.GetBytes(html)));
+    }
 
-        _ = WaylandClient.wl_proxy_add_listener(_currentSource, _dataSourceListener, GCHandle.ToIntPtr(_selfHandle));
-        _ = WaylandClient.wl_proxy_marshal_flags(_currentSource, 0, null, WaylandClient.wl_proxy_get_version(_currentSource), 0, Utf8MimeType);
-        _ = WaylandClient.wl_proxy_marshal_flags(_currentSource, 0, null, WaylandClient.wl_proxy_get_version(_currentSource), 0, PlainMimeType);
-        _ = WaylandClient.wl_proxy_marshal_flags(_dataDevice, 1, null, WaylandClient.wl_proxy_get_version(_dataDevice), 0, _currentSource, _application.LastSerial);
-        _ = WaylandClient.wl_display_flush(_application.Display);
+    /// <summary>
+    /// 从剪贴板获取图像数据（PNG 编码字节）。
+    /// </summary>
+    /// <returns>
+    /// 剪贴板中的图像字节数据；如果剪贴板为空或不包含图像，则返回 <see langword="null"/>。
+    /// </returns>
+    public byte[]? GetImage() => ReceiveBytes(PngMimeType);
+
+    /// <summary>
+    /// 将图像数据写入剪贴板（PNG 编码字节）。
+    /// </summary>
+    /// <param name="imageData">
+    /// 要写入剪贴板的图像字节数据。
+    /// </param>
+    public void SetImage(byte[] imageData)
+    {
+        ArgumentNullException.ThrowIfNull(imageData);
+        SetData((PngMimeType, imageData));
     }
 
     /// <summary>
@@ -167,7 +154,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         if (_dataDevice is 0)
             return;
 
-        _pendingText = string.Empty;
+        _pendingData.Clear();
         _ = WaylandClient.wl_proxy_marshal_flags(_dataDevice, 1, null, WaylandClient.wl_proxy_get_version(_dataDevice), 0, 0, _application.LastSerial);
         if (_currentSource is not 0)
         {
@@ -205,6 +192,95 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 
         if (_selfHandle.IsAllocated)
             _selfHandle.Free();
+    }
+
+    private byte[]? ReceiveBytes(params string[] candidateMimeTypes)
+    {
+        EnsureDataDevice();
+        if (_application.Display is 0)
+            return null;
+
+        _ = WaylandClient.wl_display_roundtrip(_application.Display);
+        if (_currentOffer is 0 || !_offerMimeTypes.TryGetValue(_currentOffer, out HashSet<string>? mimeTypes))
+            return null;
+
+        string? selectedMime = null;
+        foreach (string candidate in candidateMimeTypes)
+        {
+            if (mimeTypes.Contains(candidate))
+            {
+                selectedMime = candidate;
+                break;
+            }
+        }
+
+        if (selectedMime is null)
+            return null;
+
+        int* fds = stackalloc int[2];
+        if (pipe(fds) is not 0)
+            return null;
+
+        _ = WaylandClient.wl_proxy_marshal_flags(
+            _currentOffer,
+            1,
+            null,
+            WaylandClient.wl_proxy_get_version(_currentOffer),
+            0,
+            selectedMime,
+            fds[1]);
+        _ = close(fds[1]);
+        _ = WaylandClient.wl_display_flush(_application.Display);
+
+        using MemoryStream ms = new();
+        byte[] buffer = new byte[4096];
+        fixed (byte* ptr = buffer)
+        {
+            while (true)
+            {
+                nint bytesRead = read(fds[0], ptr, (nuint)buffer.Length);
+                if (bytesRead <= 0)
+                    break;
+
+                ms.Write(buffer, 0, (int)bytesRead);
+            }
+        }
+
+        _ = close(fds[0]);
+        return ms.ToArray();
+    }
+
+    private void SetData(params (string MimeType, byte[] Data)[] offers)
+    {
+        EnsureDataDevice();
+        if (_application.DataDeviceManager is 0 || _dataDevice is 0)
+            return;
+
+        _pendingData.Clear();
+        foreach ((string mimeType, byte[] data) in offers)
+            _pendingData[mimeType] = data;
+
+        if (_currentSource is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(_currentSource);
+            _currentSource = 0;
+        }
+
+        _currentSource = WaylandClient.wl_proxy_marshal_flags(
+            _application.DataDeviceManager,
+            0,
+            WaylandInterfaces.WlDataSource,
+            WaylandClient.wl_proxy_get_version(_application.DataDeviceManager),
+            0);
+        if (_currentSource is 0)
+            return;
+
+        _ = WaylandClient.wl_proxy_add_listener(_currentSource, _dataSourceListener, GCHandle.ToIntPtr(_selfHandle));
+        foreach ((string mimeType, _) in offers)
+            _ = WaylandClient.wl_proxy_marshal_flags(_currentSource, 0, null, WaylandClient.wl_proxy_get_version(_currentSource), 0, mimeType);
+
+        _ = WaylandClient.wl_proxy_marshal_flags(_dataDevice, 1, null, WaylandClient.wl_proxy_get_version(_dataDevice), 0, _currentSource, _application.LastSerial);
+        _ = WaylandClient.wl_display_flush(_application.Display);
     }
 
     private void EnsureDataDevice()
@@ -302,17 +378,20 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     {
         if (GCHandle.FromIntPtr(data).Target is WaylandClipboard clipboard)
         {
-            byte[] bytes = Encoding.UTF8.GetBytes(clipboard._pendingText);
-            fixed (byte* ptr = bytes)
+            string? mime = Marshal.PtrToStringUTF8((nint)mimeType);
+            if (mime is not null && clipboard._pendingData.TryGetValue(mime, out byte[]? bytes))
             {
-                int offset = 0;
-                while (offset < bytes.Length)
+                fixed (byte* ptr = bytes)
                 {
-                    nint written = write(fd, ptr + offset, (nuint)(bytes.Length - offset));
-                    if (written <= 0)
-                        break;
+                    int offset = 0;
+                    while (offset < bytes.Length)
+                    {
+                        nint written = write(fd, ptr + offset, (nuint)(bytes.Length - offset));
+                        if (written <= 0)
+                            break;
 
-                    offset += (int)written;
+                        offset += (int)written;
+                    }
                 }
             }
         }
