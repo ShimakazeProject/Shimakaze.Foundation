@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using Shimakaze.Foundation.Windowing.Input;
 
 using Shimakaze.Foundation.Windowing.Threading;
 
@@ -84,6 +85,48 @@ public abstract class Application : IDisposable
     /// 新创建的 <see cref="ITrayIcon"/> 实例；如果当前平台不支持则返回 <see langword="null"/>。
     /// </returns>
     public virtual ITrayIcon? CreateTrayIcon() => null;
+
+    /// <summary>
+    /// 当已注册的全局热键被按下时发生。
+    /// </summary>
+    public event EventHandler<GlobalHotkeyEventArgs>? HotkeyPressed;
+
+    /// <summary>
+    /// 注册一个系统级全局热键。
+    /// </summary>
+    /// <param name="id">
+    /// 热键的唯一标识符。
+    /// </param>
+    /// <param name="key">
+    /// 主按键。
+    /// </param>
+    /// <param name="modifiers">
+    /// 修饰键组合。
+    /// </param>
+    /// <returns>
+    /// 如果注册成功则返回 <see langword="true"/>；否则返回 <see langword="false"/>。
+    /// </returns>
+    public virtual bool RegisterHotkey(int id, Key key, KeyModifiers modifiers) => false;
+
+    /// <summary>
+    /// 注销已注册的系统级全局热键。
+    /// </summary>
+    /// <param name="id">
+    /// 热键的唯一标识符。
+    /// </param>
+    /// <returns>
+    /// 如果注销成功则返回 <see langword="true"/>；否则返回 <see langword="false"/>。
+    /// </returns>
+    public virtual bool UnregisterHotkey(int id) => false;
+
+    /// <summary>
+    /// 引发 <see cref="HotkeyPressed"/> 事件。
+    /// </summary>
+    /// <param name="e">
+    /// 包含事件数据的 <see cref="GlobalHotkeyEventArgs"/>。
+    /// </param>
+    protected virtual void OnHotkeyPressed(GlobalHotkeyEventArgs e)
+        => HotkeyPressed?.Invoke(this, e);
 
     /// <summary>
     /// 初始化 <see cref="Application"/> 类的新实例，并将其注册为全局唯一实例。
