@@ -78,6 +78,14 @@ public abstract class Application : IDisposable
         => SystemThemeChanged?.Invoke(this, e);
 
     /// <summary>
+    /// 创建一个新的系统托盘图标实例。
+    /// </summary>
+    /// <returns>
+    /// 新创建的 <see cref="ITrayIcon"/> 实例；如果当前平台不支持则返回 <see langword="null"/>。
+    /// </returns>
+    public virtual ITrayIcon? CreateTrayIcon() => null;
+
+    /// <summary>
     /// 初始化 <see cref="Application"/> 类的新实例，并将其注册为全局唯一实例。
     /// </summary>
     /// <param name="dispatcher">可选的调度器实例；为 <see langword="null"/> 时将创建新的 <see cref="Threading.Dispatcher"/>。</param>
