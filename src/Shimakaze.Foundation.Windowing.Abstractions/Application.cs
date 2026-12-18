@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 
 using Shimakaze.Foundation.Windowing.Threading;
@@ -34,7 +35,18 @@ public abstract class Application : IDisposable
     /// <summary>
     /// 获取系统剪贴板实例。
     /// </summary>
+    /// <summary>
+    /// 获取系统剪贴板实例。
+    /// </summary>
     public virtual IClipboard? Clipboard => null;
+
+    /// <summary>
+    /// 获取当前系统中的所有显示器信息。
+    /// </summary>
+    /// <returns>
+    /// 包含所有显示器信息的只读列表。
+    /// </returns>
+    public virtual IReadOnlyList<MonitorInfo> GetMonitors() => [];
 
     /// <summary>
     /// 初始化 <see cref="Application"/> 类的新实例，并将其注册为全局唯一实例。
