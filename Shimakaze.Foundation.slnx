@@ -10,4 +10,11 @@
     <File Path="LICENSE" />
     <File Path="nuget.config" />
   </Folder>
+  <Folder Name="/Windowing/">
+    <Project Path="src/Shimakaze.Foundation.Windowing.Abstractions/Shimakaze.Foundation.Windowing.Abstractions.csproj" />
+    <Project Path="src/Shimakaze.Foundation.Windowing.Cocoa/Shimakaze.Foundation.Windowing.Cocoa.csproj" />
+    <Project Path="src/Shimakaze.Foundation.Windowing.Win32/Shimakaze.Foundation.Windowing.Win32.csproj" />
+    <Project Path="src/Shimakaze.Foundation.Windowing.X/Shimakaze.Foundation.Windowing.X.csproj" />
+    <Project Path="src/Shimakaze.Foundation.Windowing/Shimakaze.Foundation.Windowing.csproj" />
+  </Folder>
 </Solution>

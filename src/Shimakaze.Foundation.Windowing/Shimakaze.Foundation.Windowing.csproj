@@ -1,0 +1,9 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shimakaze.Foundation.Windowing.Win32\Shimakaze.Foundation.Windowing.Win32.csproj" />
+    <ProjectReference Include="..\Shimakaze.Foundation.Windowing.Cocoa\Shimakaze.Foundation.Windowing.Cocoa.csproj" />
+    <ProjectReference Include="..\Shimakaze.Foundation.Windowing.X\Shimakaze.Foundation.Windowing.X.csproj" />
+  </ItemGroup>
+
+</Project>
