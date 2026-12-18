@@ -68,4 +68,6 @@ GlobalAlloc
 GlobalFree
 GlobalLock
 GlobalUnlock
+GlobalSize
 GLOBAL_ALLOC_FLAGS
+RegisterClipboardFormat
