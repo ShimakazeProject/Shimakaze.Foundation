@@ -28,9 +28,13 @@ public sealed class Win32Application(Dispatcher? dispatcher = null) : Applicatio
 {
     private readonly CancellationTokenSource _cancellationTokenSource = new();
     private readonly Win32Clipboard _clipboard = new();
+    private readonly Win32FileDialog _fileDialog = new();
 
     /// <inheritdoc />
     public override IClipboard? Clipboard => _clipboard;
+
+    /// <inheritdoc />
+    public override IFileDialog? FileDialog => _fileDialog;
 
     /// <inheritdoc />
     public override unsafe IReadOnlyList<MonitorInfo> GetMonitors()

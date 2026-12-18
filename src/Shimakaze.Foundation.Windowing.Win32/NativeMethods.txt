@@ -98,3 +98,8 @@ SetWindowPlacement
 WINDOWPLACEMENT
 MonitorFromWindow
 MONITOR_FROM_FLAGS
+OPEN_FILENAME_FLAGS
+SHBrowseForFolder
+BROWSEINFOW
+SHGetPathFromIDList
+CoTaskMemFree
