@@ -21,8 +21,11 @@ internal static unsafe partial class X11
     public const int SelectionNotify = 31;
 
     public const nuint XA_ATOM = 4;
+    public const nuint XA_CARDINAL = 6;
     public const nuint XA_STRING = 31;
     public const int PropModeReplace = 0;
+    public const long PMinSize = 1L << 4;
+    public const long PMaxSize = 1L << 5;
 
     public const long KeyPressMask = 1L << 0;
     public const long KeyReleaseMask = 1L << 1;
@@ -339,6 +342,37 @@ internal static unsafe partial class X11
 
     [LibraryImport(X11Lib)]
     internal static partial nint XGetAtomName(nint display, nuint atom);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct XSizeHints
+    {
+        public long Flags;
+        public int X, Y;
+        public int Width, Height;
+        public int MinWidth, MinHeight;
+        public int MaxWidth, MaxHeight;
+        public int WidthInc, HeightInc;
+        public int MinAspectX, MinAspectY;
+        public int MaxAspectX, MaxAspectY;
+        public int BaseWidth, BaseHeight;
+        public int WinGravity;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MotifWmHints
+    {
+        public nuint Flags;
+        public nuint Functions;
+        public nuint Decorations;
+        public nint InputMode;
+        public nuint Status;
+    }
+
+    [LibraryImport(X11Lib)]
+    internal static partial void XSetWMNormalHints(nint display, nuint w, XSizeHints* hints);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XDeleteProperty(nint display, nuint w, nuint property);
 
     [LibraryImport(XrandrLib)]
     internal static partial XRRMonitorInfo* XRRGetMonitors(

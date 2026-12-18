@@ -30,6 +30,12 @@ public sealed unsafe class XWindow : Window
     private readonly nuint _xdndProperty;
     private nuint _xdndSourceWindow;
     private Point _xdndDropLocation;
+    private bool _isBorderless;
+    private bool _isTopMost;
+    private double _opacity = 1.0;
+    private Size _minSize;
+    private Size _maxSize;
+    private bool _isFullscreen;
     private nuint _window;
     private bool _isVisible;
     private WindowState _state = WindowState.Normal;
@@ -110,6 +116,131 @@ public sealed unsafe class XWindow : Window
 
     /// <inheritdoc />
     public override nint Handle => (nint)_window;
+
+    /// <inheritdoc />
+    public override bool IsBorderless
+    {
+        get => _isBorderless;
+        set
+        {
+            if (_isBorderless == value)
+                return;
+
+            _isBorderless = value;
+            EnsureNotDestroyed();
+
+            nuint motifHintsAtom = X11.XInternAtom(_app.Display, "_MOTIF_WM_HINTS", false);
+            X11.MotifWmHints hints = new()
+            {
+                Flags = 2, // MWM_HINTS_DECORATIONS
+                Decorations = value ? 0u : 1u
+            };
+            _ = X11.XChangeProperty(
+                _app.Display,
+                _window,
+                motifHintsAtom,
+                motifHintsAtom,
+                32,
+                X11.PropModeReplace,
+                (byte*)&hints,
+                5);
+            _ = X11.XFlush(_app.Display);
+        }
+    }
+
+    /// <inheritdoc />
+    public override bool IsTopMost
+    {
+        get => _isTopMost;
+        set
+        {
+            if (_isTopMost == value)
+                return;
+
+            _isTopMost = value;
+            EnsureNotDestroyed();
+            SendNetWmState(value ? 1 : 0, "_NET_WM_STATE_ABOVE", string.Empty);
+        }
+    }
+
+    /// <inheritdoc />
+    public override double Opacity
+    {
+        get => _opacity;
+        set
+        {
+            double clamped = Math.Clamp(value, 0.0, 1.0);
+            if (Math.Abs(_opacity - clamped) < double.Epsilon)
+                return;
+
+            _opacity = clamped;
+            EnsureNotDestroyed();
+
+            nuint opacityAtom = X11.XInternAtom(_app.Display, "_NET_WM_WINDOW_OPACITY", false);
+            if (clamped >= 1.0)
+            {
+                _ = X11.XDeleteProperty(_app.Display, _window, opacityAtom);
+            }
+            else
+            {
+                uint cardinal = (uint)(clamped * uint.MaxValue);
+                _ = X11.XChangeProperty(
+                    _app.Display,
+                    _window,
+                    opacityAtom,
+                    X11.XA_CARDINAL,
+                    32,
+                    X11.PropModeReplace,
+                    (byte*)&cardinal,
+                    1);
+            }
+
+            _ = X11.XFlush(_app.Display);
+        }
+    }
+
+    /// <inheritdoc />
+    public override Size MinSize
+    {
+        get => _minSize;
+        set
+        {
+            if (_minSize == value)
+                return;
+
+            _minSize = value;
+            UpdateSizeHints();
+        }
+    }
+
+    /// <inheritdoc />
+    public override Size MaxSize
+    {
+        get => _maxSize;
+        set
+        {
+            if (_maxSize == value)
+                return;
+
+            _maxSize = value;
+            UpdateSizeHints();
+        }
+    }
+
+    /// <inheritdoc />
+    public override bool IsFullscreen
+    {
+        get => _isFullscreen;
+        set
+        {
+            if (_isFullscreen == value)
+                return;
+
+            _isFullscreen = value;
+            EnsureNotDestroyed();
+            SendNetWmState(value ? 1 : 0, "_NET_WM_STATE_FULLSCREEN", string.Empty);
+        }
+    }
 
     /// <inheritdoc />
     public override string Title
@@ -535,6 +666,28 @@ public sealed unsafe class XWindow : Window
         };
 
         _ = X11.XSendEvent(_app.Display, targetWindow, false, 0, ref xevent);
+        _ = X11.XFlush(_app.Display);
+    }
+
+    private void UpdateSizeHints()
+    {
+        EnsureNotDestroyed();
+        X11.XSizeHints hints = default;
+        if (_minSize.Width > 0 || _minSize.Height > 0)
+        {
+            hints.Flags |= X11.PMinSize;
+            hints.MinWidth = _minSize.Width;
+            hints.MinHeight = _minSize.Height;
+        }
+
+        if (_maxSize.Width > 0 || _maxSize.Height > 0)
+        {
+            hints.Flags |= X11.PMaxSize;
+            hints.MaxWidth = _maxSize.Width;
+            hints.MaxHeight = _maxSize.Height;
+        }
+
+        X11.XSetWMNormalHints(_app.Display, _window, &hints);
         _ = X11.XFlush(_app.Display);
     }
 
