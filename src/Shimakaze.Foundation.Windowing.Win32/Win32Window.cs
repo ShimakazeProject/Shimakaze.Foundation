@@ -39,6 +39,7 @@ public sealed unsafe partial class Win32Window : Window
     private WINDOW_STYLE _savedStyle;
     private HICON _customIcon;
     private HCURSOR _customCursor;
+    private Win32TsfManager? _tsfManager;
 
     /// <summary>
     /// 初始化 <see cref="Win32Window"/> 类的新实例并创建底层 Win32 窗口。
@@ -76,6 +77,12 @@ public sealed unsafe partial class Win32Window : Window
         Windows[(nint)_hwnd.Value] = this;
         ApplySystemTheme();
         PInvoke.DragAcceptFiles(_hwnd, true);
+        _tsfManager = new Win32TsfManager(
+            _hwnd,
+            OnImeCompositionStart,
+            (text, cursor) => OnImeCompositionUpdate(new(text, cursor)),
+            OnImeCompositionEnd,
+            text => OnTextInput(new(text)));
     }
 
     /// <inheritdoc />
@@ -422,6 +429,9 @@ public sealed unsafe partial class Win32Window : Window
             _customCursor = HCURSOR.Null;
         }
 
+        _tsfManager?.Dispose();
+        _tsfManager = null;
+
         base.Dispose(disposing);
     }
 
@@ -446,6 +456,9 @@ public sealed unsafe partial class Win32Window : Window
             &useDarkMode,
             (uint)sizeof(BOOL));
     }
+
+    /// <inheritdoc />
+    public override void SetImePosition(Point position) => _tsfManager?.SetImePosition(position);
 
     /// <inheritdoc />
     public override void SetIcon(byte[] rgbaData, int width, int height)
@@ -649,6 +662,14 @@ public sealed unsafe partial class Win32Window : Window
                     if (_maxSize.Height > 0)
                         minMaxInfo->ptMaxTrackSize.Y = _maxSize.Height;
                 }
+                return default;
+
+            case PInvoke.WM_SETFOCUS:
+                _tsfManager?.OnSetFocus();
+                return default;
+
+            case PInvoke.WM_KILLFOCUS:
+                _tsfManager?.OnKillFocus();
                 return default;
 
             case PInvoke.WM_SETCURSOR:
