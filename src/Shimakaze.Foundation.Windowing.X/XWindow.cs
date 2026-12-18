@@ -36,6 +36,7 @@ public sealed unsafe class XWindow : Window
     private Size _minSize;
     private Size _maxSize;
     private bool _isFullscreen;
+    private bool _isImeEnabled = true;
     private readonly nint _xic;
     private nuint _window;
     private bool _isVisible;
@@ -446,7 +447,7 @@ public sealed unsafe class XWindow : Window
                     var keyEvent = xevent.Key;
                     var key = XInput.MapKeySym(X11.XLookupKeysym(ref keyEvent, 0));
                     OnKeyDown(new(key, XInput.MapModifiers(keyEvent.State)));
-                    if (_xic is not 0)
+                    if (_isImeEnabled && _xic is not 0)
                     {
                         byte* buffer = stackalloc byte[128];
                         int len = X11.Xutf8LookupString(_xic, ref keyEvent, buffer, 128, out _, out int status);
@@ -790,6 +791,26 @@ public sealed unsafe class XWindow : Window
         _ = X11.XDefineCursor(_app.Display, _window, cursor);
         _ = X11.XFreeCursor(_app.Display, cursor);
         _ = X11.XFlush(_app.Display);
+    }
+
+    /// <inheritdoc />
+    public override bool IsImeEnabled
+    {
+        get => _isImeEnabled;
+        set
+        {
+            if (_isImeEnabled == value)
+                return;
+
+            _isImeEnabled = value;
+            if (_xic is 0)
+                return;
+
+            if (value)
+                X11.XSetICFocus(_xic);
+            else
+                X11.XUnsetICFocus(_xic);
+        }
     }
 
     /// <inheritdoc />

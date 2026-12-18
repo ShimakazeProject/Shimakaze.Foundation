@@ -113,7 +113,8 @@ public sealed class XApplication : Application
             {
                 worked = true;
                 _ = X11.XNextEvent(Display, out var xevent);
-                if (X11.XFilterEvent(ref xevent, 0))
+                bool imeEnabled = !Windows.TryGetValue(xevent.Any.Window, out var imeWindow) || imeWindow.IsImeEnabled;
+                if (imeEnabled && X11.XFilterEvent(ref xevent, 0))
                     continue;
 
                 if (xevent.Type is X11.SelectionRequest)
