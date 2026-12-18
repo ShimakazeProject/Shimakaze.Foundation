@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -31,6 +32,36 @@ public sealed class XApplication : Application
 
     /// <inheritdoc />
     public override IMessageBox? MessageBox => _messageBox;
+
+    /// <inheritdoc />
+    public override SystemTheme SystemTheme
+    {
+        get
+        {
+            string? colorScheme = RunGSettings("get org.gnome.desktop.interface color-scheme");
+            if (colorScheme is not null)
+            {
+                if (colorScheme.Contains("prefer-dark", StringComparison.OrdinalIgnoreCase))
+                    return SystemTheme.Dark;
+
+                if (colorScheme.Contains("prefer-light", StringComparison.OrdinalIgnoreCase)
+                    || colorScheme.Contains("default", StringComparison.OrdinalIgnoreCase))
+                {
+                    return SystemTheme.Light;
+                }
+            }
+
+            string? gtkTheme = RunGSettings("get org.gnome.desktop.interface gtk-theme");
+            if (gtkTheme is not null)
+            {
+                return gtkTheme.Contains("dark", StringComparison.OrdinalIgnoreCase)
+                    ? SystemTheme.Dark
+                    : SystemTheme.Light;
+            }
+
+            return SystemTheme.Unknown;
+        }
+    }
 
     /// <summary>
     /// 获取当前应用程序关联的 X11 Display 句柄。
@@ -163,5 +194,31 @@ public sealed class XApplication : Application
         }
 
         base.Dispose(disposing);
+    }
+
+    private static string? RunGSettings(string arguments)
+    {
+        try
+        {
+            ProcessStartInfo startInfo = new("gsettings", arguments)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            using Process? process = Process.Start(startInfo);
+            if (process is null)
+                return null;
+
+            string output = process.StandardOutput.ReadToEnd().Trim();
+            process.WaitForExit();
+            return process.ExitCode is 0 ? output : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 }
