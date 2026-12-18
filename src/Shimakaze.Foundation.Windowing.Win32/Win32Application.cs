@@ -26,9 +26,8 @@ namespace Shimakaze.Foundation.Windowing.Win32;
 /// <remarks>
 /// 初始化 <see cref="Win32Application"/> 类的新实例。
 /// </remarks>
-/// <param name="dispatcher">可选的调度器实例。</param>
 [SupportedOSPlatform("windows5.1.2600")]
-public sealed class Win32Application(Dispatcher? dispatcher = null) : Application(dispatcher)
+public sealed class Win32Application : Application
 {
     private readonly CancellationTokenSource _cancellationTokenSource = new();
     private readonly Win32Clipboard _clipboard = new();

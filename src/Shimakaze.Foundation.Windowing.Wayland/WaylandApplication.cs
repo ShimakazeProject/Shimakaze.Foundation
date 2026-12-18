@@ -62,10 +62,9 @@ public sealed unsafe class WaylandApplication : Application
     /// <summary>
     /// 初始化 <see cref="WaylandApplication"/> 类的新实例并连接到默认 Wayland 合成器。
     /// </summary>
-    /// <param name="dispatcher">可选的调度器实例。</param>
     /// <exception cref="InvalidOperationException">当无法连接到 Wayland 合成器时抛出。</exception>
-    public WaylandApplication(Dispatcher? dispatcher = null)
-        : base(dispatcher)
+    public WaylandApplication()
+        : base()
     {
         Display = WaylandClient.wl_display_connect(null);
         if (Display is 0)

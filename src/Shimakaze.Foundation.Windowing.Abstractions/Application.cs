@@ -24,7 +24,7 @@ public abstract class Application : IDisposable
     /// <summary>
     /// 获取与当前应用程序关联的 UI 线程调度器。
     /// </summary>
-    public Dispatcher Dispatcher { get; }
+    public Dispatcher Dispatcher { get; } = new();
 
     /// <summary>
     /// 获取或设置应用程序的主窗口。
@@ -132,16 +132,13 @@ public abstract class Application : IDisposable
     /// <summary>
     /// 初始化 <see cref="Application"/> 类的新实例，并将其注册为全局唯一实例。
     /// </summary>
-    /// <param name="dispatcher">可选的调度器实例；为 <see langword="null"/> 时将创建新的 <see cref="Threading.Dispatcher"/>。</param>
     /// <exception cref="InvalidOperationException">当已存在另一个 <see cref="Application"/> 实例时抛出。</exception>
-    protected Application(Dispatcher? dispatcher = null)
+    protected Application()
     {
         if (Interlocked.CompareExchange(ref s_current, this, null) is not null)
         {
             throw new InvalidOperationException("Application 是全局单例，不能创建多个实例。");
         }
-
-        Dispatcher = dispatcher ?? new Dispatcher();
     }
 
     /// <summary>

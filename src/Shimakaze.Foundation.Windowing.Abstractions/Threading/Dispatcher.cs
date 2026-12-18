@@ -31,7 +31,7 @@ public sealed class Dispatcher
     /// <summary>
     /// 初始化调度器，创建并配置UI线程
     /// </summary>
-    public Dispatcher()
+    internal Dispatcher()
     {
         _thread = Thread.CurrentThread;
         DispatcherSynchronizationContext context = new(this);

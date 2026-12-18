@@ -60,9 +60,8 @@ public sealed unsafe partial class CocoaApplication : Application
     /// <summary>
     /// 初始化 <see cref="CocoaApplication"/> 类的新实例。
     /// </summary>
-    /// <param name="dispatcher">可选的调度器实例。</param>
-    public CocoaApplication(Dispatcher? dispatcher = null)
-        : base(dispatcher)
+    public CocoaApplication()
+        : base()
     {
         _handle = AppKit.Call("NSApplication", "sharedApplication");
         ObjC.Call(_handle, "setActivationPolicy:", (nuint)0);

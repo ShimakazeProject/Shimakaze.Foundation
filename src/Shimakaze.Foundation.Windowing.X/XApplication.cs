@@ -82,10 +82,9 @@ public sealed class XApplication : Application
     /// <summary>
     /// 初始化 <see cref="XApplication"/> 类的新实例并连接到默认 X11 显示服务器。
     /// </summary>
-    /// <param name="dispatcher">可选的调度器实例。</param>
     /// <exception cref="InvalidOperationException">当无法打开 X11 显示连接时抛出。</exception>
-    public XApplication(Dispatcher? dispatcher = null)
-        : base(dispatcher)
+    public XApplication()
+        : base()
     {
         Display = X11.XOpenDisplay(null);
         if (Display is 0)
