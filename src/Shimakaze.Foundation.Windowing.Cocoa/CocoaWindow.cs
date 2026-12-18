@@ -125,8 +125,25 @@ public sealed unsafe partial class CocoaWindow : Window
     }
 
     private Point _imePosition;
+    private bool _isImeEnabled = true;
     private bool _hasMarkedText;
     private string _markedText = string.Empty;
+
+    /// <inheritdoc />
+    public override bool IsImeEnabled
+    {
+        get => _isImeEnabled;
+        set
+        {
+            _isImeEnabled = value;
+            if (!value && _hasMarkedText)
+            {
+                _hasMarkedText = false;
+                _markedText = string.Empty;
+                OnImeCompositionEnd();
+            }
+        }
+    }
 
     /// <inheritdoc />
     public override void SetImePosition(Point position) => _imePosition = position;

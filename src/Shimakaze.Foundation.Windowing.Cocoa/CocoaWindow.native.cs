@@ -186,8 +186,11 @@ public sealed unsafe partial class CocoaWindow
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnSetMarkedTextNative(nint self, nint op, nint str, NSRange selectedRange, NSRange replacementRange)
     {
-        if (!Windows.TryGetValue(self, out var window))
+        if (!Windows.TryGetValue(self, out var window)
+            || !window._isImeEnabled)
+        {
             return;
+        }
 
         string text = ExtractNSString(str);
         if (!window._hasMarkedText)
@@ -217,8 +220,11 @@ public sealed unsafe partial class CocoaWindow
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnInsertTextNative(nint self, nint op, nint str, NSRange replacementRange)
     {
-        if (!Windows.TryGetValue(self, out var window))
+        if (!Windows.TryGetValue(self, out var window)
+            || !window._isImeEnabled)
+        {
             return;
+        }
 
         if (window._hasMarkedText)
         {
