@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
 
+using Shimakaze.Foundation.Windowing.Input;
 using Shimakaze.Foundation.Windowing.Threading;
 using Shimakaze.Foundation.Windowing.X.Native;
 
@@ -22,6 +23,7 @@ public sealed class XApplication : Application
     private readonly XClipboard _clipboard;
     private readonly XFileDialog _fileDialog = new();
     private readonly XMessageBox _messageBox = new();
+    private readonly Dictionary<int, (int KeyCode, uint Modifiers, Key Key, KeyModifiers KeyModifiers)> _hotkeys = [];
     internal readonly ConcurrentDictionary<nuint, XWindow> Windows = new();
 
     /// <inheritdoc />
@@ -107,6 +109,11 @@ public sealed class XApplication : Application
                 _ = X11.XNextEvent(Display, out var xevent);
                 if (xevent.Type is X11.SelectionRequest)
                     _clipboard.ProcessSelectionRequest(in xevent.SelectionRequest);
+                else if (xevent.Type is X11.KeyPress
+                    && xevent.Any.Window == X11.XDefaultRootWindow(Display))
+                {
+                    HandleRootKeyPress(in xevent.Key);
+                }
                 else if (Windows.TryGetValue(xevent.Any.Window, out var window))
                     window.ProcessEvent(in xevent);
             }
@@ -179,6 +186,40 @@ public sealed class XApplication : Application
     }
 
     /// <inheritdoc />
+    public override bool RegisterHotkey(int id, Key key, KeyModifiers modifiers)
+    {
+        if (Display is 0 || _hotkeys.ContainsKey(id))
+            return false;
+
+        nuint keySym = MapKeyToKeySym(key);
+        if (keySym is 0)
+            return false;
+
+        byte keycode = X11.XKeysymToKeycode(Display, keySym);
+        if (keycode is 0)
+            return false;
+
+        uint xMods = MapModifiersToX11(modifiers);
+        nuint root = X11.XDefaultRootWindow(Display);
+        _ = X11.XGrabKey(Display, keycode, xMods, root, true, 1, 1);
+        _ = X11.XFlush(Display);
+        _hotkeys[id] = (keycode, xMods, key, modifiers);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public override bool UnregisterHotkey(int id)
+    {
+        if (Display is 0 || !_hotkeys.Remove(id, out var entry))
+            return false;
+
+        nuint root = X11.XDefaultRootWindow(Display);
+        _ = X11.XUngrabKey(Display, entry.KeyCode, entry.Modifiers, root);
+        _ = X11.XFlush(Display);
+        return true;
+    }
+
+    /// <inheritdoc />
     public override void Shutdown()
         => _cancellationTokenSource.Cancel();
 
@@ -199,6 +240,46 @@ public sealed class XApplication : Application
 
         base.Dispose(disposing);
     }
+
+    private void HandleRootKeyPress(in X11.XKeyEvent keyEvent)
+    {
+        uint state = keyEvent.State & 0x0Du;
+        foreach (var (id, entry) in _hotkeys)
+        {
+            if (entry.KeyCode == (int)keyEvent.Keycode && entry.Modifiers == state)
+            {
+                OnHotkeyPressed(new(id, entry.Key, entry.KeyModifiers));
+                break;
+            }
+        }
+    }
+
+    private static uint MapModifiersToX11(KeyModifiers modifiers)
+    {
+        uint result = 0;
+        if (modifiers.HasFlag(KeyModifiers.Shift))
+            result |= 1u;
+        if (modifiers.HasFlag(KeyModifiers.Control))
+            result |= 4u;
+        if (modifiers.HasFlag(KeyModifiers.Alt))
+            result |= 8u;
+        if (modifiers.HasFlag(KeyModifiers.Super))
+            result |= 64u;
+        return result;
+    }
+
+    private static nuint MapKeyToKeySym(Key key)
+        => key switch
+        {
+            >= Key.A and <= Key.Z => (nuint)('a' + (key - Key.A)),
+            >= Key.F1 and <= Key.F12 => (nuint)(0xFFBE + (key - Key.F1)),
+            Key.Escape => 0xFF1B,
+            Key.Enter => 0xFF0D,
+            Key.Tab => 0xFF09,
+            Key.Space => 0x0020,
+            Key.Backspace => 0xFF08,
+            _ => 0
+        };
 
     private static string? RunGSettings(string arguments)
     {

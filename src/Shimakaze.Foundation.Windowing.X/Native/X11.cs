@@ -401,6 +401,22 @@ internal static unsafe partial class X11
     [LibraryImport(X11Lib)]
     internal static partial int XFreeCursor(nint display, nuint cursor);
 
+    [LibraryImport(X11Lib)]
+    internal static partial int XGrabKey(
+        nint display,
+        int keycode,
+        uint modifiers,
+        nuint grab_window,
+        [MarshalAs(UnmanagedType.Bool)] bool owner_events,
+        int pointer_mode,
+        int keyboard_mode);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XUngrabKey(nint display, int keycode, uint modifiers, nuint grab_window);
+
+    [LibraryImport(X11Lib)]
+    internal static partial byte XKeysymToKeycode(nint display, nuint keysym);
+
     [LibraryImport(XcursorLib)]
     internal static partial XcursorImage* XcursorImageCreate(int width, int height);
 
