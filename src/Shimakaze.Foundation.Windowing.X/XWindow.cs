@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -17,6 +18,18 @@ public sealed unsafe class XWindow : Window
 {
     private readonly XApplication _app;
     private readonly nuint _wmDeleteWindow;
+    private readonly nuint _xdndAware;
+    private readonly nuint _xdndEnter;
+    private readonly nuint _xdndPosition;
+    private readonly nuint _xdndStatus;
+    private readonly nuint _xdndDrop;
+    private readonly nuint _xdndFinished;
+    private readonly nuint _xdndSelection;
+    private readonly nuint _xdndActionCopy;
+    private readonly nuint _textUriList;
+    private readonly nuint _xdndProperty;
+    private nuint _xdndSourceWindow;
+    private Point _xdndDropLocation;
     private nuint _window;
     private bool _isVisible;
     private WindowState _state = WindowState.Normal;
@@ -68,6 +81,28 @@ public sealed unsafe class XWindow : Window
         _wmDeleteWindow = X11.XInternAtom(_app.Display, "WM_DELETE_WINDOW", false);
         nuint protocol = _wmDeleteWindow;
         _ = X11.XSetWMProtocols(_app.Display, _window, &protocol, 1);
+
+        _xdndAware = X11.XInternAtom(_app.Display, "XdndAware", false);
+        _xdndEnter = X11.XInternAtom(_app.Display, "XdndEnter", false);
+        _xdndPosition = X11.XInternAtom(_app.Display, "XdndPosition", false);
+        _xdndStatus = X11.XInternAtom(_app.Display, "XdndStatus", false);
+        _xdndDrop = X11.XInternAtom(_app.Display, "XdndDrop", false);
+        _xdndFinished = X11.XInternAtom(_app.Display, "XdndFinished", false);
+        _xdndSelection = X11.XInternAtom(_app.Display, "XdndSelection", false);
+        _xdndActionCopy = X11.XInternAtom(_app.Display, "XdndActionCopy", false);
+        _textUriList = X11.XInternAtom(_app.Display, "text/uri-list", false);
+        _xdndProperty = X11.XInternAtom(_app.Display, "SHIMAKAZE_XDND", false);
+
+        int xdndVersion = 5;
+        _ = X11.XChangeProperty(
+            _app.Display,
+            _window,
+            _xdndAware,
+            X11.XA_ATOM,
+            32,
+            X11.PropModeReplace,
+            (byte*)&xdndVersion,
+            1);
 
         _app.Windows[_window] = this;
         Title = title;
@@ -253,8 +288,12 @@ public sealed unsafe class XWindow : Window
                 break;
 
             case X11.ClientMessage:
-                if ((nuint)xevent.ClientMessageEvent.Data0 == _wmDeleteWindow)
-                    Close();
+                HandleClientMessage(in xevent.ClientMessageEvent);
+                break;
+
+            case X11.SelectionNotify:
+                if (xevent.Selection.Selection == _xdndSelection)
+                    HandleXdndSelectionNotify(in xevent.Selection);
                 break;
 
             case X11.KeyPress:
@@ -365,6 +404,137 @@ public sealed unsafe class XWindow : Window
         int screen = X11.XDefaultScreen(_app.Display);
         nuint root = X11.XRootWindow(_app.Display, screen);
         _ = X11.XSendEvent(_app.Display, root, false, (1L << 20) | (1L << 19), ref xevent);
+        _ = X11.XFlush(_app.Display);
+    }
+
+    private void HandleClientMessage(in X11.XClientMessageEvent message)
+    {
+        if ((nuint)message.Data0 == _wmDeleteWindow)
+        {
+            Close();
+            return;
+        }
+
+        if (message.MessageType == _xdndEnter)
+        {
+            _xdndSourceWindow = (nuint)message.Data0;
+            return;
+        }
+
+        if (message.MessageType == _xdndPosition)
+        {
+            _xdndSourceWindow = (nuint)message.Data0;
+            long packedPos = message.Data2;
+            int rootX = (int)((packedPos >> 16) & 0xFFFF);
+            int rootY = (int)(packedPos & 0xFFFF);
+            _xdndDropLocation = new(rootX - Location.X, rootY - Location.Y);
+
+            SendXdndClientMessage(_xdndSourceWindow, _xdndStatus, (nint)_window, 1, 0, 0, (nint)_xdndActionCopy);
+            return;
+        }
+
+        if (message.MessageType == _xdndDrop)
+        {
+            _xdndSourceWindow = (nuint)message.Data0;
+            nuint time = (nuint)message.Data2;
+            _ = X11.XConvertSelection(_app.Display, _xdndSelection, _textUriList, _xdndProperty, _window, time);
+            _ = X11.XFlush(_app.Display);
+        }
+    }
+
+    private void HandleXdndSelectionNotify(in X11.XSelectionEvent selection)
+    {
+        bool accepted = false;
+        if (selection.Property is not 0)
+        {
+            _ = X11.XGetWindowProperty(
+                _app.Display,
+                _window,
+                selection.Property,
+                0,
+                long.MaxValue / 4,
+                true,
+                0,
+                out _,
+                out int actualFormat,
+                out nuint nitems,
+                out _,
+                out nint propData);
+
+            if (propData is not 0)
+            {
+                if (actualFormat is 8 && nitems > 0)
+                {
+                    string? raw = Marshal.PtrToStringUTF8(propData, (int)nitems);
+                    if (!string.IsNullOrEmpty(raw))
+                    {
+                        List<string> files = [];
+                        foreach (string line in raw.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            if (line.StartsWith('#'))
+                                continue;
+
+                            if (Uri.TryCreate(line, UriKind.Absolute, out Uri? uri)
+                                && uri.IsFile)
+                            {
+                                files.Add(uri.LocalPath);
+                            }
+                        }
+
+                        if (files.Count is not 0)
+                        {
+                            accepted = true;
+                            OnFileDrop(new(files, _xdndDropLocation));
+                        }
+                    }
+                }
+
+                _ = X11.XFree(propData);
+            }
+        }
+
+        if (_xdndSourceWindow is not 0)
+        {
+            SendXdndClientMessage(
+                _xdndSourceWindow,
+                _xdndFinished,
+                (nint)_window,
+                accepted ? 1 : 0,
+                accepted ? (nint)_xdndActionCopy : 0,
+                0,
+                0);
+            _xdndSourceWindow = 0;
+        }
+    }
+
+    private void SendXdndClientMessage(
+        nuint targetWindow,
+        nuint messageType,
+        nint data0,
+        nint data1,
+        nint data2,
+        nint data3,
+        nint data4)
+    {
+        X11.XEvent xevent = new()
+        {
+            Type = X11.ClientMessage,
+            ClientMessageEvent = new()
+            {
+                Type = X11.ClientMessage,
+                Display = _app.Display,
+                Window = targetWindow,
+                MessageType = messageType,
+                Format = 32,
+                Data0 = data0,
+                Data1 = data1,
+                Data2 = data2,
+                Data3 = data3,
+                Data4 = data4,
+            },
+        };
+
+        _ = X11.XSendEvent(_app.Display, targetWindow, false, 0, ref xevent);
         _ = X11.XFlush(_app.Display);
     }
 
