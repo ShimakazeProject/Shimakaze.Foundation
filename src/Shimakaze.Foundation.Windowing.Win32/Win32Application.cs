@@ -1,3 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
 
@@ -5,6 +10,8 @@ using Shimakaze.Foundation.Windowing.Threading;
 
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.UI.HiDpi;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Shimakaze.Foundation.Windowing.Win32;
@@ -24,6 +31,27 @@ public sealed class Win32Application(Dispatcher? dispatcher = null) : Applicatio
 
     /// <inheritdoc />
     public override IClipboard? Clipboard => _clipboard;
+
+    /// <inheritdoc />
+    public override unsafe IReadOnlyList<MonitorInfo> GetMonitors()
+    {
+        List<MonitorInfo> monitors = [];
+        GCHandle handle = GCHandle.Alloc(monitors);
+        try
+        {
+            PInvoke.EnumDisplayMonitors(
+                HDC.Null,
+                null,
+                MonitorEnumProc,
+                new LPARAM(GCHandle.ToIntPtr(handle)));
+        }
+        finally
+        {
+            handle.Free();
+        }
+
+        return monitors;
+    }
 
     /// <inheritdoc />
     public override void Run()
@@ -75,5 +103,66 @@ public sealed class Win32Application(Dispatcher? dispatcher = null) : Applicatio
         }
 
         base.Dispose(disposing);
+    }
+
+    /// <summary>
+    /// 枚举显示器的原生回调函数。
+    /// </summary>
+    private static unsafe BOOL MonitorEnumProc(HMONITOR hMonitor, HDC hdc, RECT* lprcMonitor, LPARAM dwData)
+    {
+        if (GCHandle.FromIntPtr(dwData.Value).Target is not List<MonitorInfo> monitors)
+            return false;
+
+        MONITORINFOEXW info = new()
+        {
+            monitorInfo = new MONITORINFO
+            {
+                cbSize = (uint)Unsafe.SizeOf<MONITORINFOEXW>()
+            }
+        };
+
+        if (!PInvoke.GetMonitorInfo(hMonitor, (MONITORINFO*)&info))
+            return true;
+
+        string name = info.szDevice.ToString();
+        Rectangle bounds = Rectangle.FromLTRB(
+            info.monitorInfo.rcMonitor.left,
+            info.monitorInfo.rcMonitor.top,
+            info.monitorInfo.rcMonitor.right,
+            info.monitorInfo.rcMonitor.bottom);
+        Rectangle workingArea = Rectangle.FromLTRB(
+            info.monitorInfo.rcWork.left,
+            info.monitorInfo.rcWork.top,
+            info.monitorInfo.rcWork.right,
+            info.monitorInfo.rcWork.bottom);
+        bool isPrimary = (info.monitorInfo.dwFlags & 1u) is not 0;
+
+        double scaleFactor = 1.0;
+        if (OperatingSystem.IsWindowsVersionAtLeast(8, 1)
+            && PInvoke.GetDpiForMonitor(hMonitor, MONITOR_DPI_TYPE.MDT_EFFECTIVE_DPI, out uint dpiX, out _).Succeeded)
+        {
+            scaleFactor = dpiX / 96.0;
+        }
+
+        int refreshRate = 0;
+        DEVMODEW devMode = new()
+        {
+            dmSize = (ushort)Unsafe.SizeOf<DEVMODEW>()
+        };
+        if (PInvoke.EnumDisplaySettings(name, ENUM_DISPLAY_SETTINGS_MODE.ENUM_CURRENT_SETTINGS, ref devMode))
+            refreshRate = (int)devMode.dmDisplayFrequency;
+
+        monitors.Add(new MonitorInfo
+        {
+            Handle = (nint)hMonitor.Value,
+            Name = name,
+            Bounds = bounds,
+            WorkingArea = workingArea,
+            ScaleFactor = scaleFactor,
+            RefreshRate = refreshRate,
+            IsPrimary = isPrimary
+        });
+
+        return true;
     }
 }

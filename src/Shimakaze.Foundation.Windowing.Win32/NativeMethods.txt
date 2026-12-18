@@ -71,3 +71,11 @@ GlobalUnlock
 GlobalSize
 GLOBAL_ALLOC_FLAGS
 RegisterClipboardFormat
+EnumDisplayMonitors
+GetMonitorInfo
+MONITORINFOEXW
+GetDpiForMonitor
+MONITOR_DPI_TYPE
+EnumDisplaySettings
+ENUM_DISPLAY_SETTINGS_MODE
+DEVMODEW
