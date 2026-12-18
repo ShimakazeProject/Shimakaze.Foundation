@@ -1,0 +1,448 @@
+﻿using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+
+using Microsoft.Win32;
+
+using Shimakaze.Foundation.Windowing.Input;
+
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Dwm;
+using Windows.Win32.UI.Input;
+using Windows.Win32.UI.WindowsAndMessaging;
+
+namespace Shimakaze.Foundation.Windowing.Win32;
+
+/// <summary>
+/// 表示基于 Win32 原生窗口的 <see cref="Window"/> 实现。
+/// </summary>
+[SupportedOSPlatform("windows5.1.2600")]
+public sealed unsafe partial class Win32Window : Window
+{
+    private HWND _hwnd;
+    private WindowState _lastState = WindowState.Normal;
+    private InputMode _inputMode = InputMode.Standard;
+
+    /// <summary>
+    /// 初始化 <see cref="Win32Window"/> 类的新实例并创建底层 Win32 窗口。
+    /// </summary>
+    /// <param name="title">窗口标题。</param>
+    /// <param name="width">窗口初始宽度（以像素为单位）。</param>
+    /// <param name="height">窗口初始高度（以像素为单位）。</param>
+    public Win32Window(string title = "Shimakaze Window", int width = PInvoke.CW_USEDEFAULT, int height = PInvoke.CW_USEDEFAULT)
+    {
+        EnsureWindowClassRegistered();
+
+        var hInstance = PInvoke.GetModuleHandle((PCWSTR)null);
+
+        fixed (char* pClassName = WindowClassName)
+        fixed (char* pTitle = title)
+        {
+            _hwnd = PInvoke.CreateWindowEx(
+                0,
+                pClassName,
+                pTitle,
+                WINDOW_STYLE.WS_OVERLAPPEDWINDOW,
+                PInvoke.CW_USEDEFAULT,
+                PInvoke.CW_USEDEFAULT,
+                width,
+                height,
+                HWND.Null,
+                HMENU.Null,
+                hInstance,
+                null);
+        }
+
+        if (_hwnd.IsNull)
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+
+        Windows[(nint)_hwnd.Value] = this;
+        ApplySystemTheme();
+    }
+
+    /// <inheritdoc />
+    public override nint Handle => (nint)_hwnd.Value;
+
+    /// <inheritdoc />
+    public override string Title
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            int length = PInvoke.GetWindowTextLength(_hwnd);
+            if (length <= 0)
+                return string.Empty;
+
+            Span<char> buffer = stackalloc char[length + 1];
+            fixed (char* pBuffer = buffer)
+            {
+                int copied = PInvoke.GetWindowText(_hwnd, pBuffer, buffer.Length);
+                return buffer[..copied].ToString();
+            }
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            PInvoke.SetWindowText(_hwnd, value);
+        }
+    }
+
+    /// <inheritdoc />
+    public override Point Location
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            PInvoke.GetWindowRect(_hwnd, out var rect);
+            return new(rect.left, rect.top);
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            PInvoke.SetWindowPos(
+                _hwnd,
+                HWND.Null,
+                value.X,
+                value.Y,
+                0,
+                0,
+                SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+        }
+    }
+
+    /// <inheritdoc />
+    public override Size Size
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            PInvoke.GetWindowRect(_hwnd, out var rect);
+            return new(rect.right - rect.left, rect.bottom - rect.top);
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            PInvoke.SetWindowPos(
+                _hwnd,
+                HWND.Null,
+                0,
+                0,
+                value.Width,
+                value.Height,
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+        }
+    }
+
+    /// <inheritdoc />
+    public override bool IsVisible => !_hwnd.IsNull && PInvoke.IsWindowVisible(_hwnd);
+
+    /// <inheritdoc />
+    public override InputMode InputMode
+    {
+        get => _inputMode;
+        set
+        {
+            EnsureNotDestroyed();
+            if (_inputMode == value)
+                return;
+
+            _inputMode = value;
+            UpdateRawInputRegistration(value);
+        }
+    }
+
+    /// <inheritdoc />
+    public override WindowState WindowState
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            if (PInvoke.IsIconic(_hwnd))
+                return WindowState.Minimized;
+
+            if (PInvoke.IsZoomed(_hwnd))
+                return WindowState.Maximized;
+
+            return WindowState.Normal;
+        }
+        set
+        {
+            switch (value)
+            {
+                case WindowState.Normal:
+                    Restore();
+                    break;
+                case WindowState.Minimized:
+                    Minimize();
+                    break;
+                case WindowState.Maximized:
+                    Maximize();
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(value), value, null);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public override void Show()
+    {
+        EnsureNotDestroyed();
+        PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_SHOW);
+    }
+
+    /// <inheritdoc />
+    public override void Hide()
+    {
+        EnsureNotDestroyed();
+        PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_HIDE);
+    }
+
+    /// <inheritdoc />
+    public override void Minimize()
+    {
+        EnsureNotDestroyed();
+        PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_MINIMIZE);
+    }
+
+    /// <inheritdoc />
+    public override void Maximize()
+    {
+        EnsureNotDestroyed();
+        PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_MAXIMIZE);
+    }
+
+    /// <inheritdoc />
+    public override void Restore()
+    {
+        EnsureNotDestroyed();
+        PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_RESTORE);
+    }
+
+    /// <inheritdoc />
+    public override void Close()
+    {
+        if (!_hwnd.IsNull)
+            PInvoke.PostMessage(_hwnd, PInvoke.WM_CLOSE, 0, 0);
+    }
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (!_hwnd.IsNull)
+        {
+            Windows.TryRemove((nint)_hwnd.Value, out _);
+            PInvoke.DestroyWindow(_hwnd);
+            _hwnd = HWND.Null;
+        }
+
+        base.Dispose(disposing);
+    }
+
+    [Conditional("DEBUG")]
+    private void EnsureNotDestroyed() => ObjectDisposedException.ThrowIf(_hwnd.IsNull, this);
+
+    private void ApplySystemTheme()
+    {
+        if (_hwnd.IsNull)
+            return;
+
+        if (!OperatingSystem.IsWindowsVersionAtLeast(6, 0, 6000))
+            return;
+
+        BOOL useDarkMode = Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "AppsUseLightTheme",
+            1) is 0;
+        PInvoke.DwmSetWindowAttribute(
+            _hwnd,
+            DWMWINDOWATTRIBUTE.DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &useDarkMode,
+            (uint)sizeof(BOOL));
+    }
+
+    private LRESULT WndProc(uint msg, WPARAM wParam, LPARAM lParam)
+    {
+        switch (msg)
+        {
+            case PInvoke.WM_MOVE:
+                OnLocationChanged(new(Location));
+                return default;
+
+            case PInvoke.WM_SIZE:
+                OnSizeChanged(new(Size));
+                var currentState = (uint)wParam.Value switch
+                {
+                    PInvoke.SIZE_MINIMIZED => WindowState.Minimized,
+                    PInvoke.SIZE_MAXIMIZED => WindowState.Maximized,
+                    _ => WindowState.Normal,
+                };
+                if (currentState != _lastState)
+                {
+                    _lastState = currentState;
+                    OnStateChanged(new(currentState));
+                }
+                return default;
+
+            case PInvoke.WM_CLOSE:
+                CancelEventArgs args = new();
+                OnClosing(args);
+                if (!args.Cancel)
+                    PInvoke.DestroyWindow(_hwnd);
+                return default;
+
+            case PInvoke.WM_DESTROY:
+                Windows.TryRemove((nint)_hwnd.Value, out _);
+                _hwnd = HWND.Null;
+                OnClosed(EventArgs.Empty);
+                return default;
+
+            case PInvoke.WM_MOUSEMOVE:
+                if (_inputMode is InputMode.Standard)
+                    OnMouseMove(new(GetMousePosition(lParam), Win32Input.GetModifiers()));
+                return default;
+
+            case PInvoke.WM_LBUTTONDOWN:
+                if (_inputMode is InputMode.Standard)
+                    OnMouseDown(new(MouseButton.Left, GetMousePosition(lParam), Win32Input.GetModifiers()));
+                return default;
+
+            case PInvoke.WM_LBUTTONUP:
+                if (_inputMode is InputMode.Standard)
+                    OnMouseUp(new(MouseButton.Left, GetMousePosition(lParam), Win32Input.GetModifiers()));
+                return default;
+
+            case PInvoke.WM_RBUTTONDOWN:
+                if (_inputMode is InputMode.Standard)
+                    OnMouseDown(new(MouseButton.Right, GetMousePosition(lParam), Win32Input.GetModifiers()));
+                return default;
+
+            case PInvoke.WM_RBUTTONUP:
+                if (_inputMode is InputMode.Standard)
+                    OnMouseUp(new(MouseButton.Right, GetMousePosition(lParam), Win32Input.GetModifiers()));
+                return default;
+
+            case PInvoke.WM_MBUTTONDOWN:
+                if (_inputMode is InputMode.Standard)
+                    OnMouseDown(new(MouseButton.Middle, GetMousePosition(lParam), Win32Input.GetModifiers()));
+                return default;
+
+            case PInvoke.WM_MBUTTONUP:
+                if (_inputMode is InputMode.Standard)
+                    OnMouseUp(new(MouseButton.Middle, GetMousePosition(lParam), Win32Input.GetModifiers()));
+                return default;
+
+            case PInvoke.WM_XBUTTONDOWN:
+                if (_inputMode is InputMode.Standard)
+                    OnMouseDown(new((MouseButton)(3 + ((uint)wParam.Value >> 16)), GetMousePosition(lParam), Win32Input.GetModifiers()));
+                return (LRESULT)1;
+
+            case PInvoke.WM_XBUTTONUP:
+                if (_inputMode is InputMode.Standard)
+                    OnMouseUp(new((MouseButton)(3 + ((uint)wParam.Value >> 16)), GetMousePosition(lParam), Win32Input.GetModifiers()));
+                return (LRESULT)1;
+
+            case PInvoke.WM_MOUSEWHEEL:
+                if (_inputMode is InputMode.Standard)
+                    OnMouseWheel(new(GetMousePosition(lParam), 0, (short)((uint)wParam.Value >> 16) / 120f, Win32Input.GetModifiers()));
+                return default;
+
+            case PInvoke.WM_MOUSEHWHEEL:
+                if (_inputMode is InputMode.Standard)
+                    OnMouseWheel(new(GetMousePosition(lParam), (short)((uint)wParam.Value >> 16) / 120f, 0, Win32Input.GetModifiers()));
+                return default;
+
+            case PInvoke.WM_KEYDOWN:
+            case PInvoke.WM_SYSKEYDOWN:
+                if (_inputMode is InputMode.Standard)
+                    OnKeyDown(new(Win32Input.MapKey(wParam.Value, lParam.Value), Win32Input.GetModifiers(), (lParam.Value & (1 << 30)) is not 0));
+                return default;
+
+            case PInvoke.WM_KEYUP:
+            case PInvoke.WM_SYSKEYUP:
+                if (_inputMode is InputMode.Standard)
+                    OnKeyUp(new(Win32Input.MapKey(wParam.Value, lParam.Value), Win32Input.GetModifiers()));
+                return default;
+
+            case PInvoke.WM_INPUT:
+                if (_inputMode is InputMode.Raw)
+                    ProcessRawInput(lParam);
+                return default;
+        }
+
+        return PInvoke.DefWindowProc(_hwnd, msg, wParam, lParam);
+    }
+
+    private void UpdateRawInputRegistration(InputMode mode)
+    {
+        var flags = mode is InputMode.Raw ? default : RAWINPUTDEVICE_FLAGS.RIDEV_REMOVE;
+        var target = mode is InputMode.Raw ? _hwnd : HWND.Null;
+        Span<RAWINPUTDEVICE> devices =
+        [
+            new() { usUsagePage = 0x01, usUsage = 0x02, dwFlags = flags, hwndTarget = target },
+            new() { usUsagePage = 0x01, usUsage = 0x06, dwFlags = flags, hwndTarget = target },
+        ];
+        PInvoke.RegisterRawInputDevices(devices, (uint)Unsafe.SizeOf<RAWINPUTDEVICE>());
+    }
+
+    private void ProcessRawInput(LPARAM lParam)
+    {
+        uint size = 0;
+        uint headerSize = (uint)Unsafe.SizeOf<RAWINPUTHEADER>();
+        _ = PInvoke.GetRawInputData((HRAWINPUT)lParam.Value, RAW_INPUT_DATA_COMMAND_FLAGS.RID_INPUT, null, ref size, headerSize);
+        if (size is 0)
+            return;
+
+        Span<byte> buffer = stackalloc byte[(int)size];
+        if (PInvoke.GetRawInputData((HRAWINPUT)lParam.Value, RAW_INPUT_DATA_COMMAND_FLAGS.RID_INPUT, buffer, ref size, headerSize) != size)
+            return;
+
+        fixed (byte* pBuffer = buffer)
+        {
+            var raw = (RAWINPUT*)pBuffer;
+            var modifiers = Win32Input.GetModifiers();
+
+            if (raw->header.dwType is 0) // RIM_TYPEMOUSE
+            {
+                PInvoke.GetCursorPos(out var pt);
+                _ = PInvoke.ScreenToClient(_hwnd, ref pt);
+                Point pos = new(pt.X, pt.Y);
+                var mouse = raw->data.mouse;
+
+                if (mouse.lLastX is not 0 || mouse.lLastY is not 0)
+                    OnMouseMove(new(pos, modifiers, mouse.lLastX, mouse.lLastY));
+
+                ushort btnFlags = mouse.Anonymous.Anonymous.usButtonFlags;
+                if ((btnFlags & 0x0001) is not 0) OnMouseDown(new(MouseButton.Left, pos, modifiers));
+                if ((btnFlags & 0x0002) is not 0) OnMouseUp(new(MouseButton.Left, pos, modifiers));
+                if ((btnFlags & 0x0004) is not 0) OnMouseDown(new(MouseButton.Right, pos, modifiers));
+                if ((btnFlags & 0x0008) is not 0) OnMouseUp(new(MouseButton.Right, pos, modifiers));
+                if ((btnFlags & 0x0010) is not 0) OnMouseDown(new(MouseButton.Middle, pos, modifiers));
+                if ((btnFlags & 0x0020) is not 0) OnMouseUp(new(MouseButton.Middle, pos, modifiers));
+                if ((btnFlags & 0x0040) is not 0) OnMouseDown(new(MouseButton.XButton1, pos, modifiers));
+                if ((btnFlags & 0x0080) is not 0) OnMouseUp(new(MouseButton.XButton1, pos, modifiers));
+                if ((btnFlags & 0x0100) is not 0) OnMouseDown(new(MouseButton.XButton2, pos, modifiers));
+                if ((btnFlags & 0x0200) is not 0) OnMouseUp(new(MouseButton.XButton2, pos, modifiers));
+                if ((btnFlags & 0x0400) is not 0) OnMouseWheel(new(pos, 0, (short)mouse.Anonymous.Anonymous.usButtonData / 120f, modifiers));
+                if ((btnFlags & 0x0800) is not 0) OnMouseWheel(new(pos, (short)mouse.Anonymous.Anonymous.usButtonData / 120f, 0, modifiers));
+            }
+            else if (raw->header.dwType is 1) // RIM_TYPEKEYBOARD
+            {
+                var kb = raw->data.keyboard;
+                var key = Win32Input.MapKey(kb.VKey, (kb.Flags & 0x02) is not 0 ? 1 << 24 : 0);
+                if ((kb.Flags & 0x01) is not 0)
+                    OnKeyUp(new(key, modifiers));
+                else
+                    OnKeyDown(new(key, modifiers));
+            }
+        }
+    }
+
+    private static Point GetMousePosition(LPARAM lParam)
+        => new((short)(lParam.Value & 0xFFFF), (short)((lParam.Value >> 16) & 0xFFFF));
+}
