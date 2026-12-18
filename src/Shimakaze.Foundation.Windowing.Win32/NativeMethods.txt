@@ -79,3 +79,9 @@ MONITOR_DPI_TYPE
 EnumDisplaySettings
 ENUM_DISPLAY_SETTINGS_MODE
 DEVMODEW
+DragAcceptFiles
+DragQueryFile
+DragQueryPoint
+DragFinish
+HDROP
+WM_DROPFILES

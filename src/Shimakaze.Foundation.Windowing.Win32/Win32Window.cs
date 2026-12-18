@@ -13,6 +13,7 @@ using Shimakaze.Foundation.Windowing.Input;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Dwm;
+using Windows.Win32.UI.Shell;
 using Windows.Win32.UI.Input;
 using Windows.Win32.UI.WindowsAndMessaging;
 
@@ -63,6 +64,7 @@ public sealed unsafe partial class Win32Window : Window
 
         Windows[(nint)_hwnd.Value] = this;
         ApplySystemTheme();
+        PInvoke.DragAcceptFiles(_hwnd, true);
     }
 
     /// <inheritdoc />
@@ -266,6 +268,43 @@ public sealed unsafe partial class Win32Window : Window
             (uint)sizeof(BOOL));
     }
 
+    /// <summary>
+    /// 处理 <c>WM_DROPFILES</c> 消息并触发 <see cref="Window.FileDrop"/> 事件。
+    /// </summary>
+    /// <param name="wParam">
+    /// 包含 <see cref="HDROP"/> 句柄的 <see cref="WPARAM"/> 参数。
+    /// </param>
+    private unsafe void HandleDropFiles(WPARAM wParam)
+    {
+        HDROP hDrop = new((void*)wParam.Value);
+        try
+        {
+            Point location = default;
+            if (PInvoke.DragQueryPoint(hDrop, out var pt))
+                location = new(pt.X, pt.Y);
+
+            uint count = PInvoke.DragQueryFile(hDrop, 0xFFFFFFFFu, default, 0);
+            string[] files = new string[count];
+
+            for (uint i = 0; i < count; i++)
+            {
+                uint length = PInvoke.DragQueryFile(hDrop, i, default, 0);
+                char[] buffer = new char[length + 1];
+                fixed (char* pBuffer = buffer)
+                {
+                    uint copied = PInvoke.DragQueryFile(hDrop, i, new PWSTR(pBuffer), length + 1);
+                    files[i] = new string(pBuffer, 0, (int)copied);
+                }
+            }
+
+            OnFileDrop(new(files, location));
+        }
+        finally
+        {
+            PInvoke.DragFinish(hDrop);
+        }
+    }
+
     private LRESULT WndProc(uint msg, WPARAM wParam, LPARAM lParam)
     {
         switch (msg)
@@ -287,6 +326,10 @@ public sealed unsafe partial class Win32Window : Window
                     _lastState = currentState;
                     OnStateChanged(new(currentState));
                 }
+                return default;
+
+            case PInvoke.WM_DROPFILES:
+                HandleDropFiles(wParam);
                 return default;
 
             case PInvoke.WM_CLOSE:
