@@ -14,9 +14,13 @@ public sealed class CocoaApplication : Application
 {
     private readonly nint _handle;
     private readonly CocoaClipboard _clipboard = new();
+    private readonly CocoaFileDialog _fileDialog = new();
 
     /// <inheritdoc />
     public override IClipboard? Clipboard => _clipboard;
+
+    /// <inheritdoc />
+    public override IFileDialog? FileDialog => _fileDialog;
 
     /// <summary>
     /// 初始化 <see cref="CocoaApplication"/> 类的新实例。
