@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Threading;
 
 using Shimakaze.Foundation.Windowing.Cocoa.Native;
 using Shimakaze.Foundation.Windowing.Input;
@@ -28,6 +29,7 @@ public sealed unsafe partial class CocoaApplication : Application
     private readonly CocoaMessageBox _messageBox = new();
     private readonly ConcurrentDictionary<int, (nint HotKeyRef, Key Key, KeyModifiers Modifiers)> _hotkeys = new();
     private nint _hotKeyHandlerRef;
+    private bool _running;
 
     /// <inheritdoc />
     public override IClipboard? Clipboard => _clipboard;
@@ -70,12 +72,37 @@ public sealed unsafe partial class CocoaApplication : Application
     public override void Run()
     {
         ObjC.Call(_handle, "activateIgnoringOtherApps:", true);
-        ObjC.Call(_handle, "run");
+        ObjC.Call(_handle, "finishLaunching");
+        _running = true;
+
+        nint nsDefaultRunLoopMode = NSStringMarshaller.ConvertToUnmanaged("kCFRunLoopDefaultMode");
+        nint nsDateClass = ObjC.GetClass("NSDate");
+
+        while (_running)
+        {
+            nint untilDate = ObjC.Call(nsDateClass, "distantPast");
+            nint nsEvent = ObjC.CallNextEvent(_handle, "nextEventMatchingMask:untilDate:inMode:dequeue:", ulong.MaxValue, untilDate, nsDefaultRunLoopMode, true);
+            while (nsEvent is not 0)
+            {
+                ObjC.Call(_handle, "sendEvent:", nsEvent);
+                ObjC.Call(_handle, "updateWindows");
+                untilDate = ObjC.Call(nsDateClass, "distantPast");
+                nsEvent = ObjC.CallNextEvent(_handle, "nextEventMatchingMask:untilDate:inMode:dequeue:", ulong.MaxValue, untilDate, nsDefaultRunLoopMode, true);
+            }
+
+            while (Dispatcher.Dequeue(out IDispatcherTask? task))
+                task.Invoke();
+
+            Thread.Sleep(1);
+        }
     }
 
     /// <inheritdoc />
     public override void Shutdown()
-        => ObjC.Call(_handle, "terminate:", _handle);
+    {
+        _running = false;
+        ObjC.Call(_handle, "terminate:", _handle);
+    }
 
     /// <inheritdoc />
     public override ITrayIcon? CreateTrayIcon() => new CocoaTrayIcon();

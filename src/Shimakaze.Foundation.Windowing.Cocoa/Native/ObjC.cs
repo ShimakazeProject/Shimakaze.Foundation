@@ -103,6 +103,9 @@ internal static partial class ObjC
     public static nint Call(nint self, string sel, CGRect rect, nuint styleMask, nuint backing, bool defer)
         => objc_msgSend(self, sel_registerName(sel), rect, styleMask, backing, defer);
 
+    public static nint CallNextEvent(nint self, string sel, ulong mask, nint untilDate, nint mode, bool dequeue)
+        => objc_msgSend_nextEvent(self, sel_registerName(sel), mask, untilDate, mode, dequeue);
+
     [LibraryImport(ObjCLib, StringMarshalling = StringMarshalling.Utf8)]
     private static partial nint objc_getClass(string name);
 
@@ -189,4 +192,7 @@ internal static partial class ObjC
 
     [LibraryImport(ObjCLib, EntryPoint = "objc_msgSend")]
     private static partial CGPoint objc_msgSend_cgpoint(nint self, nint op);
+
+    [LibraryImport(ObjCLib, EntryPoint = "objc_msgSend")]
+    private static partial nint objc_msgSend_nextEvent(nint self, nint op, ulong mask, nint untilDate, nint mode, [MarshalAs(UnmanagedType.I1)] bool dequeue);
 }
