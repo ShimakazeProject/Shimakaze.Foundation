@@ -763,6 +763,12 @@ public sealed unsafe class WaylandApplication : Application
     {
         if (GCHandle.FromIntPtr(data).Target is WaylandApplication app && app.Windows.TryGetValue(surface, out var window))
         {
+            app.LastSerial = serial;
+            if (app._pointerWindow != window)
+            {
+                app._pointerWindow?.RaiseMouseLeave();
+                window.RaiseMouseEnter();
+            }
             app._pointerWindow = window;
             app._pointerPosition = new(sx >> 8, sy >> 8);
         }
@@ -771,8 +777,15 @@ public sealed unsafe class WaylandApplication : Application
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnPointerLeave(nint data, nint pointer, uint serial, nint surface)
     {
-        if (GCHandle.FromIntPtr(data).Target is WaylandApplication app)
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        app.LastSerial = serial;
+        if (app.Windows.TryGetValue(surface, out var window) && app._pointerWindow == window)
+        {
             app._pointerWindow = null;
+            window.RaiseMouseLeave();
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

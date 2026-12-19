@@ -838,6 +838,8 @@ public sealed unsafe partial class WaylandWindow : Window
     internal void RaiseMouseUp(MouseButtonEventArgs e) => OnMouseUp(e);
     internal void RaiseMouseMove(MouseMoveEventArgs e) => OnMouseMove(e);
     internal void RaiseMouseWheel(MouseWheelEventArgs e) => OnMouseWheel(e);
+    internal void RaiseMouseEnter() => OnMouseEnter(EventArgs.Empty);
+    internal void RaiseMouseLeave() => OnMouseLeave(EventArgs.Empty);
     internal void RaiseTextInput(TextInputEventArgs e) => OnTextInput(e);
     internal void RaiseImeCompositionStart() => OnImeCompositionStart();
     internal void RaiseImeCompositionUpdate(string text, int cursorPosition) => OnImeCompositionUpdate(new(text, cursorPosition));
