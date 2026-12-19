@@ -7,12 +7,18 @@ internal static unsafe partial class X11
     private const string X11Lib = "libX11.so.6";
     private const string XrandrLib = "libXrandr.so.2";
     private const string XcursorLib = "libXcursor.so.1";
+    private const string CLib = "libc";
 
     public const int KeyPress = 2;
     public const int KeyRelease = 3;
     public const int ButtonPress = 4;
     public const int ButtonRelease = 5;
     public const int MotionNotify = 6;
+    public const int EnterNotify = 7;
+    public const int LeaveNotify = 8;
+    public const int FocusIn = 9;
+    public const int FocusOut = 10;
+    public const int PropertyNotify = 28;
     public const int ClientMessage = 33;
     public const int ConfigureNotify = 22;
     public const int DestroyNotify = 17;
@@ -37,6 +43,7 @@ internal static unsafe partial class X11
     public const long PointerMotionMask = 1L << 6;
     public const long StructureNotifyMask = 1L << 17;
     public const long FocusChangeMask = 1L << 21;
+    public const long PropertyChangeMask = 1L << 22;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct XWindowAttributes
@@ -73,6 +80,7 @@ internal static unsafe partial class X11
         [FieldOffset(0)] public XMotionEvent Motion;
         [FieldOffset(0)] public XConfigureEvent Configure;
         [FieldOffset(0)] public XClientMessageEvent ClientMessageEvent;
+        [FieldOffset(0)] public XPropertyEvent Property;
         [FieldOffset(0)] public XSelectionRequestEvent SelectionRequest;
         [FieldOffset(0)] public XSelectionEvent Selection;
         [FieldOffset(0)] public XAnyEvent Any;
@@ -185,6 +193,19 @@ internal static unsafe partial class X11
         public int BorderWidth;
         public nuint Above;
         public int OverrideRedirect;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XPropertyEvent
+    {
+        public int Type;
+        public nuint Serial;
+        public int SendEvent;
+        public nint Display;
+        public nuint Window;
+        public nuint Atom;
+        public nuint Time;
+        public int State;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -423,6 +444,12 @@ internal static unsafe partial class X11
         public short X;
         public short Y;
     }
+
+    [LibraryImport(CLib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint setlocale(int category, string locale);
+
+    [LibraryImport(X11Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint XSetLocaleModifiers(string modifier_list);
 
     [LibraryImport(X11Lib)]
     internal static partial nint XOpenIM(nint display, nint rdb, nint res_name, nint res_class);

@@ -9,6 +9,7 @@ using System.Runtime.Versioning;
 using System.Threading;
 
 using Shimakaze.Foundation.Windowing.Input;
+using Shimakaze.Foundation.Windowing.Linux.Common;
 using Shimakaze.Foundation.Windowing.Threading;
 using Shimakaze.Foundation.Windowing.Wayland.Native;
 
@@ -47,8 +48,6 @@ public sealed unsafe class WaylandApplication : Application
     internal uint LastSerial { get; private set; }
 
     private readonly WaylandClipboard _clipboard;
-    private readonly WaylandFileDialog _fileDialog = new();
-    private readonly WaylandMessageBox _messageBox = new();
     private WaylandWindow? _pointerWindow;
     private WaylandWindow? _keyboardWindow;
     private WaylandWindow? _imeWindow;
@@ -242,10 +241,10 @@ public sealed unsafe class WaylandApplication : Application
     }
 
     /// <inheritdoc />
-    public override IFileDialog? FileDialog => _fileDialog;
+    public override IFileDialog? FileDialog => XdgPortalFileDialog.Instance;
 
     /// <inheritdoc />
-    public override IMessageBox? MessageBox => _messageBox;
+    public override IMessageBox? MessageBox => XdgNotificationMessageBox.Instance;
 
     /// <inheritdoc />
     public override ITrayIcon? CreateTrayIcon() => null;

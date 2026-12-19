@@ -18,6 +18,10 @@ public sealed unsafe class XWindow : Window
 {
     private readonly XApplication _app;
     private readonly nuint _wmDeleteWindow;
+    private readonly nuint _wmStateAtom;
+    private readonly nuint _wmStateHidden;
+    private readonly nuint _wmStateMaximizedHorz;
+    private readonly nuint _wmStateMaximizedVert;
     private readonly nuint _xdndAware;
     private readonly nuint _xdndEnter;
     private readonly nuint _xdndPosition;
@@ -37,7 +41,7 @@ public sealed unsafe class XWindow : Window
     private Size _maxSize;
     private bool _isFullscreen;
     private bool _isImeEnabled = true;
-    private readonly nint _xic;
+    private nint _xic;
     private nuint _window;
     private bool _isVisible;
     private WindowState _state = WindowState.Normal;
@@ -87,9 +91,14 @@ public sealed unsafe class XWindow : Window
             | X11.EnterWindowMask
             | X11.LeaveWindowMask
             | X11.FocusChangeMask
-            | X11.StructureNotifyMask);
+            | X11.StructureNotifyMask
+            | X11.PropertyChangeMask);
 
         _wmDeleteWindow = X11.XInternAtom(_app.Display, "WM_DELETE_WINDOW", false);
+        _wmStateAtom = X11.XInternAtom(_app.Display, "_NET_WM_STATE", false);
+        _wmStateHidden = X11.XInternAtom(_app.Display, "_NET_WM_STATE_HIDDEN", false);
+        _wmStateMaximizedHorz = X11.XInternAtom(_app.Display, "_NET_WM_STATE_MAXIMIZED_HORZ", false);
+        _wmStateMaximizedVert = X11.XInternAtom(_app.Display, "_NET_WM_STATE_MAXIMIZED_VERT", false);
         nuint protocol = _wmDeleteWindow;
         _ = X11.XSetWMProtocols(_app.Display, _window, &protocol, 1);
 
@@ -266,6 +275,34 @@ public sealed unsafe class XWindow : Window
         get
         {
             EnsureNotDestroyed();
+            nuint netWmName = X11.XInternAtom(_app.Display, "_NET_WM_NAME", false);
+            nuint utf8String = X11.XInternAtom(_app.Display, "UTF8_STRING", false);
+            if (X11.XGetWindowProperty(
+                _app.Display,
+                _window,
+                netWmName,
+                0,
+                long.MaxValue / 4,
+                false,
+                utf8String,
+                out _,
+                out int actualFormat,
+                out nuint nitems,
+                out _,
+                out nint propData) is 0
+                && propData is not 0)
+            {
+                try
+                {
+                    if (actualFormat is 8 && nitems > 0)
+                        return Marshal.PtrToStringUTF8(propData, (int)nitems) ?? string.Empty;
+                }
+                finally
+                {
+                    _ = X11.XFree(propData);
+                }
+            }
+
             if (X11.XFetchName(_app.Display, _window, out nint namePtr) is 0 || namePtr is 0)
                 return string.Empty;
 
@@ -281,7 +318,25 @@ public sealed unsafe class XWindow : Window
         set
         {
             EnsureNotDestroyed();
-            _ = X11.XStoreName(_app.Display, _window, value);
+            string title = value ?? string.Empty;
+            _ = X11.XStoreName(_app.Display, _window, title);
+
+            nuint netWmName = X11.XInternAtom(_app.Display, "_NET_WM_NAME", false);
+            nuint utf8String = X11.XInternAtom(_app.Display, "UTF8_STRING", false);
+            byte[] utf8Bytes = System.Text.Encoding.UTF8.GetBytes(title);
+            fixed (byte* ptr = utf8Bytes)
+            {
+                _ = X11.XChangeProperty(
+                    _app.Display,
+                    _window,
+                    netWmName,
+                    utf8String,
+                    8,
+                    X11.PropModeReplace,
+                    ptr,
+                    utf8Bytes.Length);
+            }
+
             _ = X11.XFlush(_app.Display);
         }
     }
@@ -504,6 +559,31 @@ public sealed unsafe class XWindow : Window
                 OnMouseMove(new(new(xevent.Motion.X, xevent.Motion.Y), XInput.MapModifiers(xevent.Motion.State)));
                 break;
 
+            case X11.EnterNotify:
+                OnMouseEnter(EventArgs.Empty);
+                break;
+
+            case X11.LeaveNotify:
+                OnMouseLeave(EventArgs.Empty);
+                break;
+
+            case X11.FocusIn:
+                if (_isImeEnabled && _xic is not 0)
+                    X11.XSetICFocus(_xic);
+                OnGotFocus(EventArgs.Empty);
+                break;
+
+            case X11.FocusOut:
+                if (_xic is not 0)
+                    X11.XUnsetICFocus(_xic);
+                OnLostFocus(EventArgs.Empty);
+                break;
+
+            case X11.PropertyNotify:
+                if (xevent.Property.Atom == _wmStateAtom)
+                    UpdateStateFromWmState();
+                break;
+
             case X11.DestroyNotify:
                 _app.Windows.TryRemove(_window, out _);
                 _window = 0;
@@ -518,11 +598,20 @@ public sealed unsafe class XWindow : Window
     /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
+        if (_xic is not 0)
+        {
+            X11.XDestroyIC(_xic);
+            _xic = 0;
+        }
+
         if (_window is not 0)
         {
             _app.Windows.TryRemove(_window, out _);
-            _ = X11.XDestroyWindow(_app.Display, _window);
-            _ = X11.XFlush(_app.Display);
+            if (_app.Display is not 0)
+            {
+                _ = X11.XDestroyWindow(_app.Display, _window);
+                _ = X11.XFlush(_app.Display);
+            }
             _window = 0;
             _isVisible = false;
             OnClosed(EventArgs.Empty);
@@ -538,6 +627,62 @@ public sealed unsafe class XWindow : Window
 
         _state = newState;
         OnStateChanged(new WindowStateChangedEventArgs(newState));
+    }
+
+    private void UpdateStateFromWmState()
+    {
+        if (_window is 0 || _app.Display is 0)
+            return;
+
+        if (X11.XGetWindowProperty(
+            _app.Display,
+            _window,
+            _wmStateAtom,
+            0,
+            64,
+            false,
+            X11.XA_ATOM,
+            out _,
+            out int actualFormat,
+            out nuint nitems,
+            out _,
+            out nint propData) is not 0
+            || propData is 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (actualFormat is not 32)
+                return;
+
+            bool hidden = false;
+            bool maxHorz = false;
+            bool maxVert = false;
+            nuint* atoms = (nuint*)propData;
+            for (nuint i = 0; i < nitems; i++)
+            {
+                nuint atom = atoms[i];
+                if (atom == _wmStateHidden)
+                    hidden = true;
+                else if (atom == _wmStateMaximizedHorz)
+                    maxHorz = true;
+                else if (atom == _wmStateMaximizedVert)
+                    maxVert = true;
+            }
+
+            if (hidden)
+                SetState(WindowState.Minimized);
+            else if (maxHorz && maxVert)
+                SetState(WindowState.Maximized);
+            else
+                SetState(WindowState.Normal);
+        }
+        finally
+        {
+            _ = X11.XFree(propData);
+        }
     }
 
     private void SendNetWmState(nint action, string atom1Name, string atom2Name)

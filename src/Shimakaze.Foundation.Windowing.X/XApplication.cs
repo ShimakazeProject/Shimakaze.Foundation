@@ -8,6 +8,7 @@ using System.Runtime.Versioning;
 using System.Threading;
 
 using Shimakaze.Foundation.Windowing.Input;
+using Shimakaze.Foundation.Windowing.Linux.Common;
 using Shimakaze.Foundation.Windowing.Threading;
 using Shimakaze.Foundation.Windowing.X.Native;
 
@@ -21,23 +22,23 @@ public sealed class XApplication : Application
 {
     private readonly CancellationTokenSource _cancellationTokenSource = new();
     private readonly XClipboard _clipboard;
-    private readonly XFileDialog _fileDialog = new();
-    private readonly XMessageBox _messageBox = new();
     private readonly Dictionary<int, (int KeyCode, uint Modifiers, Key Key, KeyModifiers KeyModifiers)> _hotkeys = [];
     internal readonly ConcurrentDictionary<nuint, XWindow> Windows = new();
+    private Process? _themeMonitorProcess;
+    private SystemTheme _lastTheme;
 
     /// <inheritdoc />
     public override IClipboard? Clipboard => _clipboard;
 
     /// <inheritdoc />
-    public override IFileDialog? FileDialog => _fileDialog;
+    public override IFileDialog? FileDialog => XdgPortalFileDialog.Instance;
 
     /// <inheritdoc />
-    public override IMessageBox? MessageBox => _messageBox;
+    public override IMessageBox? MessageBox => XdgNotificationMessageBox.Instance;
 
     /// <inheritdoc />
     public override ITrayIcon? CreateTrayIcon()
-        => new XTrayIcon(this);
+        => new XdgTrayIcon(Dispatcher);
 
     /// <inheritdoc />
     public override SystemTheme SystemTheme
@@ -91,7 +92,11 @@ public sealed class XApplication : Application
             throw new InvalidOperationException("无法连接到 X11 显示服务器。");
 
         _clipboard = new(this);
+        _ = X11.setlocale(0, string.Empty);
+        _ = X11.XSetLocaleModifiers(string.Empty);
         InputMethod = X11.XOpenIM(Display, 0, 0, 0);
+        _lastTheme = SystemTheme;
+        StartThemeMonitor();
     }
 
     /// <summary>
@@ -228,7 +233,12 @@ public sealed class XApplication : Application
 
         uint xMods = MapModifiersToX11(modifiers);
         nuint root = X11.XDefaultRootWindow(Display);
+        const uint lockMask = 1u << 1; // CapsLock
+        const uint mod2Mask = 1u << 4; // NumLock
         _ = X11.XGrabKey(Display, keycode, xMods, root, true, 1, 1);
+        _ = X11.XGrabKey(Display, keycode, xMods | lockMask, root, true, 1, 1);
+        _ = X11.XGrabKey(Display, keycode, xMods | mod2Mask, root, true, 1, 1);
+        _ = X11.XGrabKey(Display, keycode, xMods | lockMask | mod2Mask, root, true, 1, 1);
         _ = X11.XFlush(Display);
         _hotkeys[id] = (keycode, xMods, key, modifiers);
         return true;
@@ -241,7 +251,12 @@ public sealed class XApplication : Application
             return false;
 
         nuint root = X11.XDefaultRootWindow(Display);
+        const uint lockMask = 1u << 1; // CapsLock
+        const uint mod2Mask = 1u << 4; // NumLock
         _ = X11.XUngrabKey(Display, entry.KeyCode, entry.Modifiers, root);
+        _ = X11.XUngrabKey(Display, entry.KeyCode, entry.Modifiers | lockMask, root);
+        _ = X11.XUngrabKey(Display, entry.KeyCode, entry.Modifiers | mod2Mask, root);
+        _ = X11.XUngrabKey(Display, entry.KeyCode, entry.Modifiers | lockMask | mod2Mask, root);
         _ = X11.XFlush(Display);
         return true;
     }
@@ -255,6 +270,7 @@ public sealed class XApplication : Application
     {
         if (disposing)
         {
+            StopThemeMonitor();
             _clipboard.Dispose();
             _cancellationTokenSource.Dispose();
         }
@@ -276,7 +292,7 @@ public sealed class XApplication : Application
 
     private void HandleRootKeyPress(in X11.XKeyEvent keyEvent)
     {
-        uint state = keyEvent.State & 0x0Du;
+        uint state = keyEvent.State & 0x4Du;
         foreach (var (id, entry) in _hotkeys)
         {
             if (entry.KeyCode == (int)keyEvent.Keycode && entry.Modifiers == state)
@@ -318,6 +334,83 @@ public sealed class XApplication : Application
         if (key is Key.Backspace)
             return 0xFF08;
         return 0;
+    }
+
+    private void StartThemeMonitor()
+    {
+        try
+        {
+            ProcessStartInfo startInfo = new("gsettings", "monitor org.gnome.desktop.interface")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            var process = Process.Start(startInfo);
+            if (process is null)
+                return;
+
+            _themeMonitorProcess = process;
+            Thread thread = new(() =>
+            {
+                try
+                {
+                    while (!_cancellationTokenSource.IsCancellationRequested && !process.HasExited)
+                    {
+                        string? line = process.StandardOutput.ReadLine();
+                        if (line is null)
+                            break;
+
+                        if (line.StartsWith("color-scheme:", StringComparison.OrdinalIgnoreCase)
+                            || line.StartsWith("gtk-theme:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var current = SystemTheme;
+                            if (current != _lastTheme)
+                            {
+                                _lastTheme = current;
+                                _ = Dispatcher.InvokeAsync(DispatcherPriority.Normal, () => OnSystemThemeChanged(new(current)));
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // Monitor stopped during shutdown.
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "X11 Theme Monitor"
+            };
+            thread.Start();
+        }
+        catch
+        {
+            // gsettings not available on this desktop.
+        }
+    }
+
+    private void StopThemeMonitor()
+    {
+        var process = Interlocked.Exchange(ref _themeMonitorProcess, null);
+        if (process is null)
+            return;
+
+        try
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+        }
+        catch
+        {
+            // Ignore shutdown races.
+        }
+        finally
+        {
+            process.Dispose();
+        }
     }
 
     private static string? RunGSettings(string arguments)
