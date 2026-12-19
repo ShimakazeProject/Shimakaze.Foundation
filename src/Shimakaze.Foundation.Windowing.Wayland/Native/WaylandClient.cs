@@ -108,7 +108,7 @@ internal static unsafe partial class WaylandClient
 
 internal static unsafe class WaylandInterfaces
 {
-    private static readonly nint s_waylandClient = NativeLibrary.Load("libwayland-client.so.0");
+    private static readonly nint WaylandClientLibrary = NativeLibrary.Load("libwayland-client.so.0");
 
     public static readonly WlInterface* WlRegistry = Get("wl_registry_interface");
     public static readonly WlInterface* WlCompositor = Get("wl_compositor_interface");
@@ -138,5 +138,5 @@ internal static unsafe class WaylandInterfaces
     public static readonly WlInterface* ZxdgToplevelDecorationV1 = WaylandProtocols.ZxdgToplevelDecorationV1;
 
     private static WlInterface* Get(string symbol)
-        => (WlInterface*)NativeLibrary.GetExport(s_waylandClient, symbol);
+        => (WlInterface*)NativeLibrary.GetExport(WaylandClientLibrary, symbol);
 }

@@ -166,7 +166,7 @@ internal static class WaylandInput
         (int)Key.KeypadSubtract => "KP_Subtract",
         (int)Key.KeypadAdd => "KP_Add",
         (int)Key.KeypadEnter => "KP_Enter",
-        >= (int)Key.Keypad1 and <= (int)Key.Keypad9 => $"KP_{((int)key - (int)Key.Keypad1) + 1}",
+        >= (int)Key.Keypad1 and <= (int)Key.Keypad9 => $"KP_{(int)key - (int)Key.Keypad1 + 1}",
         (int)Key.Keypad0 => "KP_0",
         (int)Key.KeypadPeriod => "KP_Decimal",
         (int)Key.KeypadEqual => "KP_Equal",

@@ -76,7 +76,7 @@ public sealed unsafe partial class WaylandWindow : Window
             WaylandInterfaces.WlSurface,
             WaylandClient.wl_proxy_get_version(_app.Compositor),
             0,
-            (nint)0);
+            0);
 
         _xdgSurface = WaylandClient.wl_proxy_marshal_flags(
             _app.XdgWmBase,
@@ -84,7 +84,7 @@ public sealed unsafe partial class WaylandWindow : Window
             WaylandInterfaces.XdgSurface,
             WaylandClient.wl_proxy_get_version(_app.XdgWmBase),
             0,
-            (nint)0,
+            0,
             _surface);
 
         _xdgSurfaceListener = (nint*)NativeMemory.AllocZeroed((nuint)sizeof(nint));
@@ -97,7 +97,7 @@ public sealed unsafe partial class WaylandWindow : Window
             WaylandInterfaces.XdgToplevel,
             WaylandClient.wl_proxy_get_version(_xdgSurface),
             0,
-            (nint)0);
+            0);
 
         _xdgToplevelListener = (nint*)NativeMemory.AllocZeroed((nuint)(2 * sizeof(nint)));
         _xdgToplevelListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, int, int, nint, void>)&OnXdgToplevelConfigure;
@@ -112,7 +112,7 @@ public sealed unsafe partial class WaylandWindow : Window
                 WaylandInterfaces.ZxdgToplevelDecorationV1,
                 WaylandClient.wl_proxy_get_version(_app.DecorationManager),
                 0,
-                (nint)0,
+                0,
                 _xdgToplevel);
             if (_decoration is not 0)
             {
@@ -260,10 +260,8 @@ public sealed unsafe partial class WaylandWindow : Window
             EnsureNotDestroyed();
             return false;
         }
-        set
-        {
-            EnsureNotDestroyed();
-        }
+
+        set => EnsureNotDestroyed();
     }
 
     /// <inheritdoc />
@@ -360,7 +358,7 @@ public sealed unsafe partial class WaylandWindow : Window
             {
                 uint version = WaylandClient.wl_proxy_get_version(_xdgToplevel);
                 if (value)
-                    WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 11, null, version, 0, (nint)0);
+                    WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 11, null, version, 0, 0);
                 else
                     WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 12, null, version, 0);
 
@@ -442,7 +440,7 @@ public sealed unsafe partial class WaylandWindow : Window
             WaylandInterfaces.WlShmPool,
             WaylandClient.wl_proxy_get_version(_app.Shm),
             0,
-            (nint)0,
+            0,
             fd,
             (uint)size);
         _ = close(fd);
@@ -455,7 +453,7 @@ public sealed unsafe partial class WaylandWindow : Window
             WaylandInterfaces.WlBuffer,
             WaylandClient.wl_proxy_get_version(_cursorPool),
             0,
-            (nint)0,
+            0,
             0,
             width,
             height,
@@ -467,7 +465,7 @@ public sealed unsafe partial class WaylandWindow : Window
             WaylandInterfaces.WlSurface,
             WaylandClient.wl_proxy_get_version(_app.Compositor),
             0,
-            (nint)0);
+            0);
         if (_cursorBuffer is 0 || _cursorSurface is 0)
         {
             DestroyCustomCursor();
@@ -531,7 +529,7 @@ public sealed unsafe partial class WaylandWindow : Window
     {
         EnsureNotDestroyed();
         _isVisible = false;
-        WaylandClient.wl_proxy_marshal_flags(_surface, 1, null, WaylandClient.wl_proxy_get_version(_surface), 0, (nint)0, 0, 0);
+        WaylandClient.wl_proxy_marshal_flags(_surface, 1, null, WaylandClient.wl_proxy_get_version(_surface), 0, 0, 0, 0);
         _bufferAttached = false;
         CommitSurface();
     }
@@ -701,7 +699,7 @@ public sealed unsafe partial class WaylandWindow : Window
             WaylandInterfaces.WlBuffer,
             WaylandClient.wl_proxy_get_version(_shmPool),
             0,
-            (nint)0,
+            0,
             0,
             width,
             height,
@@ -753,7 +751,7 @@ public sealed unsafe partial class WaylandWindow : Window
                 WaylandInterfaces.WlShmPool,
                 WaylandClient.wl_proxy_get_version(_app.Shm),
                 0,
-                (nint)0,
+                0,
                 fd,
                 size);
             if (pool is 0)

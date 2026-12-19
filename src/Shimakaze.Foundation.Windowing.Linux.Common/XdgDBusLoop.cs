@@ -34,7 +34,7 @@ public sealed class XdgDBusLoop : IDisposable
     {
         get
         {
-            XdgDBusLoop? instance = Volatile.Read(ref s_instance);
+            var instance = Volatile.Read(ref s_instance);
             if (instance is not null)
                 return instance;
 
@@ -240,7 +240,7 @@ public sealed class XdgDBusLoop : IDisposable
     {
         try
         {
-            XdgDBusLoop? loop = Volatile.Read(ref s_instance);
+            var loop = Volatile.Read(ref s_instance);
             loop?.RaiseMessageReceived(message);
 
             // 方法调用已由订阅者处理（如托盘图标），返回 HANDLED 让 libdbus 不再插手。

@@ -186,7 +186,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             return;
 
         _pendingData.Clear();
-        WaylandClient.wl_proxy_marshal_flags(_dataDevice, 1, null, WaylandClient.wl_proxy_get_version(_dataDevice), 0, (nint)0, _application.LastSerial);
+        WaylandClient.wl_proxy_marshal_flags(_dataDevice, 1, null, WaylandClient.wl_proxy_get_version(_dataDevice), 0, 0, _application.LastSerial);
         if (_currentSource is not 0)
         {
             WaylandClient.wl_proxy_destroy(_currentSource);
@@ -304,7 +304,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 
     private bool WaitForData(int pipeFd)
     {
-        WaylandClient.PollFd* pollFds = stackalloc WaylandClient.PollFd[2];
+        var pollFds = stackalloc WaylandClient.PollFd[2];
 
         while (true)
         {
@@ -320,7 +320,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
                 continue;
             if (ret < 0)
             {
-                if (System.Runtime.InteropServices.Marshal.GetLastPInvokeError() == 4) // EINTR
+                if (Marshal.GetLastPInvokeError() == 4) // EINTR
                     continue;
                 return false;
             }
@@ -358,7 +358,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             WaylandInterfaces.WlDataSource,
             WaylandClient.wl_proxy_get_version(_application.DataDeviceManager),
             0,
-            (nint)0);
+            0);
         if (_currentSource is 0)
             return;
 
@@ -384,7 +384,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             WaylandInterfaces.WlDataDevice,
             WaylandClient.wl_proxy_get_version(_application.DataDeviceManager),
             0,
-            (nint)0,
+            0,
             _application.Seat);
         if (_dataDevice is not 0)
             _ = WaylandClient.wl_proxy_add_listener(_dataDevice, _dataDeviceListener, GCHandle.ToIntPtr(_selfHandle));
@@ -460,7 +460,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         if (offer is 0 || surface is 0)
             return;
 
-        clipboard._offers.TryGetValue(offer, out OfferState? state);
+        clipboard._offers.TryGetValue(offer, out var state);
         string? mime = state?.AcceptedMime ?? SelectDropMime(state?.MimeTypes) ?? UriListMimeType;
 
         int* fds = stackalloc int[2];
@@ -488,7 +488,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             if (line.Length is 0 || line.StartsWith('#'))
                 continue;
 
-            if (Uri.TryCreate(line, UriKind.Absolute, out Uri? uri) && uri.IsFile)
+            if (Uri.TryCreate(line, UriKind.Absolute, out var uri) && uri.IsFile)
             {
                 files.Add(uri.LocalPath);
                 continue;
@@ -526,7 +526,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             return;
 
         string? mime = Marshal.PtrToStringUTF8((nint)mimeType);
-        if (mime is not null && clipboard._offers.TryGetValue(offer, out OfferState? state))
+        if (mime is not null && clipboard._offers.TryGetValue(offer, out var state))
         {
             _ = state.MimeTypes.Add(mime);
             clipboard.TryAcceptDrag(offer);
@@ -537,7 +537,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     {
         if (!_dndSerialValid || offer != _dndOffer)
             return;
-        if (!_offers.TryGetValue(offer, out OfferState? state) || state.AcceptedMime is not null)
+        if (!_offers.TryGetValue(offer, out var state) || state.AcceptedMime is not null)
             return;
 
         string? mime = SelectDropMime(state.MimeTypes);
@@ -650,8 +650,8 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             _dndSerialValid = false;
         }
 
-        List<string> files = ParseUriList(data);
-        if (files.Count > 0 && _application.Windows.TryGetValue(pending.Surface, out WaylandWindow? window))
+        var files = ParseUriList(data);
+        if (files.Count > 0 && _application.Windows.TryGetValue(pending.Surface, out var window))
             window.RaiseFileDrop(files, pending.Position);
     }
 

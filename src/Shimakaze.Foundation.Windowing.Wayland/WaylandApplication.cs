@@ -79,7 +79,7 @@ public sealed unsafe class WaylandApplication : Application
             WaylandInterfaces.WlRegistry,
             WaylandClient.wl_proxy_get_version(Display),
             0,
-            (nint)0);
+            0);
 
         _registryListener = (nint*)NativeMemory.AllocZeroed((nuint)(2 * sizeof(nint)));
         _registryListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, byte*, uint, void>)&OnRegistryGlobal;
@@ -221,7 +221,7 @@ public sealed unsafe class WaylandApplication : Application
         _disposed = true;
         if (disposing)
         {
-            foreach (XdgGlobalShortcuts.ShortcutRegistration registration in _hotkeyRegistrations.Values)
+            foreach (var registration in _hotkeyRegistrations.Values)
                 registration.Dispose();
             _hotkeyRegistrations.Clear();
 
@@ -316,14 +316,11 @@ public sealed unsafe class WaylandApplication : Application
             return false;
 
         string shortcutId = $"shimakaze_hotkey_{id}";
-        XdgGlobalShortcuts.ShortcutRegistration? registration = _globalShortcuts.Register(
+        var registration = _globalShortcuts.Register(
             shortcutId,
             $"Shimakaze.Foundation hotkey {trigger}",
             trigger,
-            () =>
-            {
-                _ = Dispatcher.InvokeAsync(Threading.DispatcherPriority.Normal, () => RaiseHotkey(id));
-            });
+            () => _ = Dispatcher.InvokeAsync(Threading.DispatcherPriority.Normal, () => RaiseHotkey(id)));
         if (registration is null)
             return false;
 
@@ -334,7 +331,7 @@ public sealed unsafe class WaylandApplication : Application
     /// <inheritdoc />
     protected override void UnregisterHotkeyCore(int id)
     {
-        if (_hotkeyRegistrations.Remove(id, out XdgGlobalShortcuts.ShortcutRegistration? registration))
+        if (_hotkeyRegistrations.Remove(id, out var registration))
             registration.Dispose();
     }
 
@@ -546,7 +543,7 @@ public sealed unsafe class WaylandApplication : Application
             WaylandInterfaces.ZwpTextInputV3,
             WaylandClient.wl_proxy_get_version(TextInputManager),
             0,
-            (nint)0,
+            0,
             Seat);
         if (TextInput is not 0)
             _ = WaylandClient.wl_proxy_add_listener(TextInput, _textInputListener, GCHandle.ToIntPtr(_selfHandle));
@@ -742,13 +739,13 @@ public sealed unsafe class WaylandApplication : Application
 
         if ((capabilities & 1u) is not 0 && app.Pointer is 0)
         {
-            app.Pointer = WaylandClient.wl_proxy_marshal_flags(seat, 0, WaylandInterfaces.WlPointer, WaylandClient.wl_proxy_get_version(seat), 0, (nint)0);
+            app.Pointer = WaylandClient.wl_proxy_marshal_flags(seat, 0, WaylandInterfaces.WlPointer, WaylandClient.wl_proxy_get_version(seat), 0, 0);
             _ = WaylandClient.wl_proxy_add_listener(app.Pointer, app._pointerListener, data);
         }
 
         if ((capabilities & 2u) is not 0 && app.Keyboard is 0)
         {
-            app.Keyboard = WaylandClient.wl_proxy_marshal_flags(seat, 1, WaylandInterfaces.WlKeyboard, WaylandClient.wl_proxy_get_version(seat), 0, (nint)0);
+            app.Keyboard = WaylandClient.wl_proxy_marshal_flags(seat, 1, WaylandInterfaces.WlKeyboard, WaylandClient.wl_proxy_get_version(seat), 0, 0);
             _ = WaylandClient.wl_proxy_add_listener(app.Keyboard, app._keyboardListener, data);
         }
     }

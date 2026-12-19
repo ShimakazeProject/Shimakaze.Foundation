@@ -29,7 +29,7 @@ public sealed unsafe partial class WaylandWindow
         bool activated = false;
         if (states is not 0)
         {
-            WlArray* array = (WlArray*)states;
+            var array = (WlArray*)states;
             if (array->Data is not 0)
             {
                 uint* values = (uint*)array->Data;
@@ -46,6 +46,8 @@ public sealed unsafe partial class WaylandWindow
                             break;
                         case 4: // activated
                             activated = true;
+                            break;
+                        default:
                             break;
                     }
                 }

@@ -365,10 +365,10 @@ public sealed class XdgGlobalShortcuts : IDisposable
         return Marshal.PtrToStringUTF8(ptr);
     }
 
-    private static unsafe void AppendString(in DBusMessageIter iter, string value)
+    private static void AppendString(in DBusMessageIter iter, string value)
         => AppendStringWithType(iter, LibDBus.TypeString, value);
 
-    private static unsafe void AppendObjectPath(in DBusMessageIter iter, string value)
+    private static void AppendObjectPath(in DBusMessageIter iter, string value)
         => AppendStringWithType(iter, LibDBus.TypeObjectPath, value);
 
     private static unsafe void AppendStringWithType(in DBusMessageIter iter, int type, string value)
