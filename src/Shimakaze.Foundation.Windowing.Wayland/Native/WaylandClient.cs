@@ -102,7 +102,7 @@ internal static unsafe partial class WaylandClient
         public short Revents;
     }
 
-    [LibraryImport("libc", EntryPoint = "poll")]
+    [LibraryImport("libc", EntryPoint = "poll", SetLastError = true)]
     internal static partial int Poll(PollFd* fds, nuint nfds, int timeout);
 }
 

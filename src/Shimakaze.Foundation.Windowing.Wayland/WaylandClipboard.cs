@@ -72,6 +72,9 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         _dataSourceListener[3] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnSourceDndDropPerformed;
         _dataSourceListener[4] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnSourceDndFinished;
         _dataSourceListener[5] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, void>)&OnSourceAction;
+
+        // 拖放（DND）事件依赖 wl_data_device，必须在应用启动时就创建，不能等到第一次剪贴板操作。
+        EnsureDataDevice();
     }
 
     /// <summary>
@@ -281,8 +284,14 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             pollFds[1].Events = PollIn;
 
             int ret = WaylandClient.Poll(pollFds, 2, -1);
-            if (ret <= 0)
+            if (ret == 0)
+                continue;
+            if (ret < 0)
+            {
+                if (System.Runtime.InteropServices.Marshal.GetLastPInvokeError() == 4) // EINTR
+                    continue;
                 return false;
+            }
 
             if ((pollFds[1].Revents & PollIn) != 0)
             {
@@ -329,7 +338,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         _ = WaylandClient.wl_display_flush(_application.Display);
     }
 
-    private void EnsureDataDevice()
+    internal void EnsureDataDevice()
     {
         if (_dataDevice is not 0)
             return;

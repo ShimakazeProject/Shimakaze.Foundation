@@ -418,6 +418,7 @@ public sealed unsafe class WaylandApplication : Application
                 0);
             _ = WaylandClient.wl_proxy_add_listener(app.Seat, app._seatListener, data);
             app.EnsureTextInput();
+            app._clipboard?.EnsureDataDevice();
         }
         else if (ifaceName is "wl_data_device_manager")
         {
@@ -431,6 +432,7 @@ public sealed unsafe class WaylandApplication : Application
                 "wl_data_device_manager",
                 Math.Min(version, 3u),
                 0);
+            app._clipboard?.EnsureDataDevice();
         }
         else if (ifaceName is "wl_shm")
         {
