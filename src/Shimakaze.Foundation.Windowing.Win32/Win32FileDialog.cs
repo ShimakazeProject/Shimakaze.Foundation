@@ -5,6 +5,8 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -23,10 +25,14 @@ internal sealed partial class Win32FileDialog : IFileDialog
     private const int MaxPathLength = 260;
 
     /// <inheritdoc />
-    public unsafe IReadOnlyList<string> OpenFile(Window? owner, OpenFileDialogOptions options)
+    public Task<IReadOnlyList<string>> OpenFileAsync(Window? owner, OpenFileDialogOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+        return Task.Run<IReadOnlyList<string>>(() => OpenFileCore(owner, options), cancellationToken);
+    }
 
+    private static unsafe List<string> OpenFileCore(Window? owner, OpenFileDialogOptions options)
+    {
         char[] buffer = new char[FileBufferSize];
         string? filter = BuildFilterString(options.Filters);
         var flags = OPEN_FILENAME_FLAGS.OFN_EXPLORER | OPEN_FILENAME_FLAGS.OFN_FILEMUSTEXIST;
@@ -58,10 +64,14 @@ internal sealed partial class Win32FileDialog : IFileDialog
     }
 
     /// <inheritdoc />
-    public unsafe string? SaveFile(Window? owner, SaveFileDialogOptions options)
+    public Task<string?> SaveFileAsync(Window? owner, SaveFileDialogOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+        return Task.Run(() => SaveFileCore(owner, options), cancellationToken);
+    }
 
+    private static unsafe string? SaveFileCore(Window? owner, SaveFileDialogOptions options)
+    {
         char[] buffer = new char[MaxPathLength];
         if (!string.IsNullOrEmpty(options.DefaultFileName))
         {
@@ -97,10 +107,14 @@ internal sealed partial class Win32FileDialog : IFileDialog
     }
 
     /// <inheritdoc />
-    public unsafe string? PickFolder(Window? owner, FolderPickerOptions options)
+    public Task<string?> PickFolderAsync(Window? owner, FolderPickerOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+        return Task.Run(() => PickFolderCore(owner, options), cancellationToken);
+    }
 
+    private static unsafe string? PickFolderCore(Window? owner, FolderPickerOptions options)
+    {
         char[] displayName = new char[MaxPathLength];
         char[] pathBuffer = new char[MaxPathLength];
 

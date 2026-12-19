@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.Versioning;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Shimakaze.Foundation.Windowing.Cocoa.Native;
 
@@ -15,13 +17,15 @@ internal sealed class CocoaFileDialog : IFileDialog
     private const nint NSModalResponseOK = 1;
 
     /// <inheritdoc />
-    public IReadOnlyList<string> OpenFile(Window? owner, OpenFileDialogOptions options)
+    public Task<IReadOnlyList<string>> OpenFileAsync(Window? owner, OpenFileDialogOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled<IReadOnlyList<string>>(cancellationToken);
 
         nint panel = AppKit.Call("NSOpenPanel", "openPanel");
         if (panel is 0)
-            return [];
+            return Task.FromResult<IReadOnlyList<string>>([]);
 
         ConfigurePanel(panel, options.Title, options.InitialDirectory);
         ObjC.Call(panel, "setCanChooseFiles:", true);
@@ -29,11 +33,11 @@ internal sealed class CocoaFileDialog : IFileDialog
         ObjC.Call(panel, "setAllowsMultipleSelection:", options.AllowMultiple);
 
         if (ObjC.Call(panel, "runModal") != NSModalResponseOK)
-            return [];
+            return Task.FromResult<IReadOnlyList<string>>([]);
 
         nint urls = ObjC.Call(panel, "URLs");
         if (urls is 0)
-            return [];
+            return Task.FromResult<IReadOnlyList<string>>([]);
 
         nint count = ObjC.Call(urls, "count");
         List<string> results = [with((int)count)];
@@ -46,55 +50,59 @@ internal sealed class CocoaFileDialog : IFileDialog
                 results.Add(path);
         }
 
-        return results;
+        return Task.FromResult<IReadOnlyList<string>>(results);
     }
 
     /// <inheritdoc />
-    public string? SaveFile(Window? owner, SaveFileDialogOptions options)
+    public Task<string?> SaveFileAsync(Window? owner, SaveFileDialogOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled<string?>(cancellationToken);
 
         nint panel = AppKit.Call("NSSavePanel", "savePanel");
         if (panel is 0)
-            return null;
+            return Task.FromResult<string?>(null);
 
         ConfigurePanel(panel, options.Title, options.InitialDirectory);
         if (options.DefaultFileName is not null)
             ObjC.Call(panel, "setNameFieldStringValue:", options.DefaultFileName);
 
         if (ObjC.Call(panel, "runModal") != NSModalResponseOK)
-            return null;
+            return Task.FromResult<string?>(null);
 
         nint url = ObjC.Call(panel, "URL");
         if (url is 0)
-            return null;
+            return Task.FromResult<string?>(null);
 
         nint nsPath = ObjC.Call(url, "path");
-        return NSStringMarshaller.ConvertToManaged(nsPath);
+        return Task.FromResult(NSStringMarshaller.ConvertToManaged(nsPath));
     }
 
     /// <inheritdoc />
-    public string? PickFolder(Window? owner, FolderPickerOptions options)
+    public Task<string?> PickFolderAsync(Window? owner, FolderPickerOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled<string?>(cancellationToken);
 
         nint panel = AppKit.Call("NSOpenPanel", "openPanel");
         if (panel is 0)
-            return null;
+            return Task.FromResult<string?>(null);
 
         ConfigurePanel(panel, options.Title, options.InitialDirectory);
         ObjC.Call(panel, "setCanChooseFiles:", false);
         ObjC.Call(panel, "setCanChooseDirectories:", true);
 
         if (ObjC.Call(panel, "runModal") != NSModalResponseOK)
-            return null;
+            return Task.FromResult<string?>(null);
 
         nint url = ObjC.Call(panel, "URL");
         if (url is 0)
-            return null;
+            return Task.FromResult<string?>(null);
 
         nint nsPath = ObjC.Call(url, "path");
-        return NSStringMarshaller.ConvertToManaged(nsPath);
+        return Task.FromResult(NSStringMarshaller.ConvertToManaged(nsPath));
     }
 
     private static void ConfigurePanel(nint panel, string? title, string? initialDirectory)

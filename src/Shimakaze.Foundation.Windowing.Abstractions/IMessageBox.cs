@@ -1,3 +1,6 @@
+using System.Threading;
+using System.Threading.Tasks;
+
 namespace Shimakaze.Foundation.Windowing;
 
 /// <summary>
@@ -136,13 +139,17 @@ public interface IMessageBox
     /// <param name="icon">
     /// 图标类型。
     /// </param>
+    /// <param name="cancellationToken">
+    /// 取消令牌。
+    /// </param>
     /// <returns>
     /// 用户点击的按钮结果。
     /// </returns>
-    MessageBoxResult Show(
+    Task<MessageBoxResult> ShowAsync(
         Window? owner,
         string message,
         string title = "",
         MessageBoxButtons buttons = MessageBoxButtons.Ok,
-        MessageBoxIcon icon = MessageBoxIcon.None);
+        MessageBoxIcon icon = MessageBoxIcon.None,
+        CancellationToken cancellationToken = default);
 }

@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Shimakaze.Foundation.Windowing;
 
@@ -100,10 +102,13 @@ public interface IFileDialog
     /// <param name="options">
     /// 对话框配置选项。
     /// </param>
+    /// <param name="cancellationToken">
+    /// 取消令牌。
+    /// </param>
     /// <returns>
     /// 用户选择的文件路径列表；若取消则返回空列表。
     /// </returns>
-    IReadOnlyList<string> OpenFile(Window? owner, OpenFileDialogOptions options);
+    Task<IReadOnlyList<string>> OpenFileAsync(Window? owner, OpenFileDialogOptions options, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 显示保存文件对话框。
@@ -114,10 +119,13 @@ public interface IFileDialog
     /// <param name="options">
     /// 对话框配置选项。
     /// </param>
+    /// <param name="cancellationToken">
+    /// 取消令牌。
+    /// </param>
     /// <returns>
     /// 用户选择的保存文件路径；若取消则返回 <see langword="null"/>。
     /// </returns>
-    string? SaveFile(Window? owner, SaveFileDialogOptions options);
+    Task<string?> SaveFileAsync(Window? owner, SaveFileDialogOptions options, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 显示选择文件夹对话框。
@@ -128,8 +136,11 @@ public interface IFileDialog
     /// <param name="options">
     /// 对话框配置选项。
     /// </param>
+    /// <param name="cancellationToken">
+    /// 取消令牌。
+    /// </param>
     /// <returns>
     /// 用户选择的文件夹路径；若取消则返回 <see langword="null"/>。
     /// </returns>
-    string? PickFolder(Window? owner, FolderPickerOptions options);
+    Task<string?> PickFolderAsync(Window? owner, FolderPickerOptions options, CancellationToken cancellationToken = default);
 }

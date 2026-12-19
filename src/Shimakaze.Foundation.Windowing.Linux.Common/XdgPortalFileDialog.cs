@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Shimakaze.Foundation.Windowing.Linux.Common.Native;
 
@@ -22,55 +24,61 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
     private const string RequestInterface = "org.freedesktop.portal.Request";
 
     /// <inheritdoc />
-    public IReadOnlyList<string> OpenFile(Window? owner, OpenFileDialogOptions options)
-        => CallFileChooser(
+    public async Task<IReadOnlyList<string>> OpenFileAsync(Window? owner, OpenFileDialogOptions options, CancellationToken cancellationToken = default)
+        => await CallFileChooserAsync(
             "OpenFile",
             options.Title ?? "Open File",
             multiple: options.AllowMultiple,
             directory: false,
-            currentName: null) ?? [];
+            currentName: null,
+            cancellationToken) ?? [];
 
     /// <inheritdoc />
-    public string? SaveFile(Window? owner, SaveFileDialogOptions options)
+    public async Task<string?> SaveFileAsync(Window? owner, SaveFileDialogOptions options, CancellationToken cancellationToken = default)
     {
-        var uris = CallFileChooser(
+        var uris = await CallFileChooserAsync(
             "SaveFile",
             options.Title ?? "Save File",
             multiple: false,
             directory: false,
-            currentName: options.DefaultFileName);
+            currentName: options.DefaultFileName,
+            cancellationToken);
         return uris is { Count: > 0 } ? uris[0] : null;
     }
 
     /// <inheritdoc />
-    public string? PickFolder(Window? owner, FolderPickerOptions options)
+    public async Task<string?> PickFolderAsync(Window? owner, FolderPickerOptions options, CancellationToken cancellationToken = default)
     {
-        var uris = CallFileChooser(
+        var uris = await CallFileChooserAsync(
             "OpenFile",
             options.Title ?? "Select Folder",
             multiple: false,
             directory: true,
-            currentName: null);
+            currentName: null,
+            cancellationToken);
         return uris is { Count: > 0 } ? uris[0] : null;
     }
 
-    private static IReadOnlyList<string>? CallFileChooser(
+    private static async Task<IReadOnlyList<string>?> CallFileChooserAsync(
         string method,
         string title,
         bool multiple,
         bool directory,
-        string? currentName)
+        string? currentName,
+        CancellationToken cancellationToken)
     {
         if (!OperatingSystem.IsLinux() || !XdgDBusLoop.Instance.IsConnected)
             return null;
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         string token = $"shimakaze_{Environment.ProcessId}_{Environment.TickCount64}";
         nint msg = LibDBus.dbus_message_new_method_call(PortalDest, PortalPath, FileChooserInterface, method);
         if (msg is 0)
             return null;
 
-        var tcs = new System.Threading.Tasks.TaskCompletionSource<IReadOnlyList<string>?>(
-            System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource<IReadOnlyList<string>?>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
         string? requestPath = null;
 
         void OnMessage(object? sender, nint incoming)
@@ -86,6 +94,8 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
             }
         }
 
+        XdgDBusLoop.Instance.AddMatch(
+            $"type='signal',interface='{RequestInterface}',member='Response'");
         XdgDBusLoop.Instance.MessageReceived += OnMessage;
         try
         {
@@ -116,10 +126,8 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
             if (string.IsNullOrEmpty(requestPath))
                 return null;
 
-            XdgDBusLoop.Instance.AddMatch(
-                $"type='signal',interface='{RequestInterface}',member='Response',path='{requestPath}'");
-
-            return tcs.Task.GetAwaiter().GetResult();
+            using var reg = cancellationToken.Register(static state => ((TaskCompletionSource<IReadOnlyList<string>?>)state!).TrySetCanceled(), tcs);
+            return await tcs.Task;
         }
         finally
         {

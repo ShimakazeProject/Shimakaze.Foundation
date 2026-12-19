@@ -1,4 +1,6 @@
 using System.Runtime.Versioning;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Shimakaze.Foundation.Windowing.Cocoa.Native;
 
@@ -15,16 +17,19 @@ internal sealed class CocoaMessageBox : IMessageBox
     private const nint NSAlertThirdButtonReturn = 1002;
 
     /// <inheritdoc />
-    public MessageBoxResult Show(
+    public Task<MessageBoxResult> ShowAsync(
         Window? owner,
         string message,
         string title = "",
         MessageBoxButtons buttons = MessageBoxButtons.Ok,
-        MessageBoxIcon icon = MessageBoxIcon.None)
+        MessageBoxIcon icon = MessageBoxIcon.None,
+        CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled<MessageBoxResult>(cancellationToken);
         nint alert = ObjC.Call(ObjC.GetClass("NSAlert"), "new");
         if (alert is 0)
-            return MessageBoxResult.None;
+            return Task.FromResult(MessageBoxResult.None);
 
         ObjC.Call(alert, "setMessageText:", title);
         ObjC.Call(alert, "setInformativeText:", message);
@@ -32,7 +37,7 @@ internal sealed class CocoaMessageBox : IMessageBox
 
         AddButtons(alert, buttons);
         nint response = ObjC.Call(alert, "runModal");
-        return MapResult(buttons, response);
+        return Task.FromResult(MapResult(buttons, response));
     }
 
     private static nuint MapAlertStyle(MessageBoxIcon icon) => icon switch

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Shimakaze.Foundation.Windowing.Linux.Common.Native;
@@ -23,40 +24,18 @@ public sealed partial class XdgNotificationMessageBox : IMessageBox
     private const string NotifyInterface = "org.freedesktop.Notifications";
 
     /// <inheritdoc />
-    public MessageBoxResult Show(
+    public async Task<MessageBoxResult> ShowAsync(
         Window? owner,
         string message,
         string title = "",
         MessageBoxButtons buttons = MessageBoxButtons.Ok,
-        MessageBoxIcon icon = MessageBoxIcon.None)
+        MessageBoxIcon icon = MessageBoxIcon.None,
+        CancellationToken cancellationToken = default)
     {
-        if (!OperatingSystem.IsLinux())
+        if (!OperatingSystem.IsLinux() || !XdgDBusLoop.Instance.IsConnected)
             return MessageBoxResult.None;
 
-        TaskCompletionSource<MessageBoxResult> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task.Run(() =>
-        {
-            try
-            {
-                tcs.TrySetResult(ShowCore(message, title, buttons, icon));
-            }
-            catch
-            {
-                tcs.TrySetResult(MessageBoxResult.None);
-            }
-        });
-
-        return tcs.Task.GetAwaiter().GetResult();
-    }
-
-    private static unsafe MessageBoxResult ShowCore(
-        string message,
-        string title,
-        MessageBoxButtons buttons,
-        MessageBoxIcon icon)
-    {
-        if (!XdgDBusLoop.Instance.IsConnected)
-            return MessageBoxResult.None;
+        cancellationToken.ThrowIfCancellationRequested();
 
         nint msg = LibDBus.dbus_message_new_method_call(NotifyDest, NotifyPath, NotifyInterface, "Notify");
         if (msg is 0)
@@ -82,33 +61,12 @@ public sealed partial class XdgNotificationMessageBox : IMessageBox
             }
         }
 
+        XdgDBusLoop.Instance.AddMatch($"type='signal',interface='{NotifyInterface}',member='ActionInvoked'");
+        XdgDBusLoop.Instance.AddMatch($"type='signal',interface='{NotifyInterface}',member='NotificationClosed'");
         XdgDBusLoop.Instance.MessageReceived += OnMessage;
         try
         {
-            LibDBus.dbus_message_iter_init_append(msg, out var iter);
-
-            AppendString(iter, "Shimakaze.Foundation"); // app_name (s)
-            uint replacesId = 0;
-            LibDBus.dbus_message_iter_append_basic(iter, LibDBus.TypeUint32, (nint)(&replacesId)); // replaces_id (u)
-            AppendString(iter, MapIconName(icon)); // app_icon (s)
-            AppendString(iter, string.IsNullOrEmpty(title) ? "Message" : title); // summary (s)
-            AppendString(iter, message); // body (s)
-
-            // actions (as): alternating [key, label, key, label, ...]
-            LibDBus.dbus_message_iter_open_container(iter, LibDBus.TypeArray, "s", out var actions);
-            foreach ((string key, string label) in GetActionPairs(buttons))
-            {
-                AppendString(actions, key);
-                AppendString(actions, label);
-            }
-            LibDBus.dbus_message_iter_close_container(iter, actions);
-
-            // hints (a{sv})
-            LibDBus.dbus_message_iter_open_container(iter, LibDBus.TypeArray, "{sv}", out var hints);
-            LibDBus.dbus_message_iter_close_container(iter, hints);
-
-            int timeout = 0; // 0 = never expire until user interacts
-            LibDBus.dbus_message_iter_append_basic(iter, LibDBus.TypeInt32, (nint)(&timeout));
+            BuildNotifyMessage(msg, message, title, buttons, icon);
 
             nint reply = XdgDBusLoop.Instance.SendWithReplyAndBlock(msg, 5000);
             if (reply is 0)
@@ -119,16 +77,47 @@ public sealed partial class XdgNotificationMessageBox : IMessageBox
             if (notificationId is 0)
                 return MessageBoxResult.None;
 
-            XdgDBusLoop.Instance.AddMatch($"type='signal',interface='{NotifyInterface}',member='ActionInvoked'");
-            XdgDBusLoop.Instance.AddMatch($"type='signal',interface='{NotifyInterface}',member='NotificationClosed'");
-
-            return tcs.Task.GetAwaiter().GetResult();
+            using var reg = cancellationToken.Register(static state => ((TaskCompletionSource<MessageBoxResult>)state!).TrySetCanceled(), tcs);
+            return await tcs.Task;
         }
         finally
         {
             XdgDBusLoop.Instance.MessageReceived -= OnMessage;
             LibDBus.dbus_message_unref(msg);
         }
+    }
+
+    private static unsafe void BuildNotifyMessage(
+        nint msg,
+        string message,
+        string title,
+        MessageBoxButtons buttons,
+        MessageBoxIcon icon)
+    {
+        LibDBus.dbus_message_iter_init_append(msg, out var iter);
+
+        AppendString(iter, "Shimakaze.Foundation"); // app_name (s)
+        uint replacesId = 0;
+        LibDBus.dbus_message_iter_append_basic(iter, LibDBus.TypeUint32, (nint)(&replacesId)); // replaces_id (u)
+        AppendString(iter, MapIconName(icon)); // app_icon (s)
+        AppendString(iter, string.IsNullOrEmpty(title) ? "Message" : title); // summary (s)
+        AppendString(iter, message); // body (s)
+
+        // actions (as): alternating [key, label, key, label, ...]
+        LibDBus.dbus_message_iter_open_container(iter, LibDBus.TypeArray, "s", out var actions);
+        foreach ((string key, string label) in GetActionPairs(buttons))
+        {
+            AppendString(actions, key);
+            AppendString(actions, label);
+        }
+        LibDBus.dbus_message_iter_close_container(iter, actions);
+
+        // hints (a{sv})
+        LibDBus.dbus_message_iter_open_container(iter, LibDBus.TypeArray, "{sv}", out var hints);
+        LibDBus.dbus_message_iter_close_container(iter, hints);
+
+        int timeout = 0; // 0 = never expire until user interacts
+        LibDBus.dbus_message_iter_append_basic(iter, LibDBus.TypeInt32, (nint)(&timeout));
     }
 
     private static string MapIconName(MessageBoxIcon icon) => icon switch

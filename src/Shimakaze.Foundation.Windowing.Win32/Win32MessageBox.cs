@@ -1,5 +1,7 @@
 using System;
 using System.Runtime.Versioning;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -14,34 +16,38 @@ namespace Shimakaze.Foundation.Windowing.Win32;
 internal sealed class Win32MessageBox : IMessageBox
 {
     /// <inheritdoc />
-    public unsafe MessageBoxResult Show(
+    public Task<MessageBoxResult> ShowAsync(
         Window? owner,
         string message,
         string title = "",
         MessageBoxButtons buttons = MessageBoxButtons.Ok,
-        MessageBoxIcon icon = MessageBoxIcon.None)
+        MessageBoxIcon icon = MessageBoxIcon.None,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(title);
 
-        var hwndOwner = owner is Win32Window win32Window
-            ? new HWND((void*)win32Window.Handle)
-            : HWND.Null;
-
-        var style = MapButtons(buttons) | MapIcon(icon);
-        var result = PInvoke.MessageBox(hwndOwner, message, title, style);
-
-        return result switch
+        return Task.Run(() =>
         {
-            MESSAGEBOX_RESULT.IDOK => MessageBoxResult.Ok,
-            MESSAGEBOX_RESULT.IDCANCEL => MessageBoxResult.Cancel,
-            MESSAGEBOX_RESULT.IDYES => MessageBoxResult.Yes,
-            MESSAGEBOX_RESULT.IDNO => MessageBoxResult.No,
-            MESSAGEBOX_RESULT.IDABORT => MessageBoxResult.Abort,
-            MESSAGEBOX_RESULT.IDRETRY => MessageBoxResult.Retry,
-            MESSAGEBOX_RESULT.IDIGNORE => MessageBoxResult.Ignore,
-            MESSAGEBOX_RESULT.IDCLOSE or MESSAGEBOX_RESULT.IDHELP or MESSAGEBOX_RESULT.IDTRYAGAIN or MESSAGEBOX_RESULT.IDCONTINUE or MESSAGEBOX_RESULT.IDASYNC or MESSAGEBOX_RESULT.IDTIMEOUT or _ => MessageBoxResult.None
-        };
+            var hwndOwner = owner is Win32Window win32Window
+                ? new HWND(win32Window.Handle)
+                : HWND.Null;
+
+            var style = MapButtons(buttons) | MapIcon(icon);
+            var result = PInvoke.MessageBox(hwndOwner, message, title, style);
+
+            return result switch
+            {
+                MESSAGEBOX_RESULT.IDOK => MessageBoxResult.Ok,
+                MESSAGEBOX_RESULT.IDCANCEL => MessageBoxResult.Cancel,
+                MESSAGEBOX_RESULT.IDYES => MessageBoxResult.Yes,
+                MESSAGEBOX_RESULT.IDNO => MessageBoxResult.No,
+                MESSAGEBOX_RESULT.IDABORT => MessageBoxResult.Abort,
+                MESSAGEBOX_RESULT.IDRETRY => MessageBoxResult.Retry,
+                MESSAGEBOX_RESULT.IDIGNORE => MessageBoxResult.Ignore,
+                MESSAGEBOX_RESULT.IDCLOSE or MESSAGEBOX_RESULT.IDHELP or MESSAGEBOX_RESULT.IDTRYAGAIN or MESSAGEBOX_RESULT.IDCONTINUE or MESSAGEBOX_RESULT.IDASYNC or MESSAGEBOX_RESULT.IDTIMEOUT or _ => MessageBoxResult.None
+            };
+        }, cancellationToken);
     }
 
     /// <summary>

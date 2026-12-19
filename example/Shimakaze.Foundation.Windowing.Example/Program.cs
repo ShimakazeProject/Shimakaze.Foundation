@@ -130,14 +130,22 @@ using DispatcherTimer timer = new(app.Dispatcher, DispatcherPriority.Normal)
 timer.Tick += (_, _) => Console.WriteLine($"DispatcherTimer Tick: {DateTime.Now:HH:mm:ss}");
 timer.Start();
 
+bool allowClose = false;
 window.Closing += (_, e) =>
 {
-    if (app.MessageBox is not null)
-    {
-        var res = app.MessageBox.Show(window, "确定要退出示例程序吗？", "退出确认", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-        if (res is MessageBoxResult.No)
-            e.Cancel = true;
-    }
+    if (allowClose || app.MessageBox is null)
+        return;
+
+    e.Cancel = true;
+    _ = app.MessageBox.ShowAsync(window, "确定要退出示例程序吗？", "退出确认", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
+        .ContinueWith(t =>
+        {
+            if (t.Result is MessageBoxResult.Yes)
+            {
+                allowClose = true;
+                app.Dispatcher.InvokeAsync(DispatcherPriority.Normal, () => window.Close());
+            }
+        }, System.Threading.Tasks.TaskScheduler.Default);
 };
 window.Closed += (_, _) =>
 {
@@ -198,8 +206,8 @@ void HandleShortcutKey(Application app, Window window, KeyEventArgs e)
     }
     else if (e.Key is Key.F10 && app.FileDialog is not null)
     {
-        var files = app.FileDialog.OpenFile(window, new() { Title = "选择文件", AllowMultiple = true });
-        Console.WriteLine($"OpenFile: {string.Join(", ", files)}");
+        _ = app.FileDialog.OpenFileAsync(window, new() { Title = "选择文件", AllowMultiple = true })
+            .ContinueWith(static t => Console.WriteLine($"OpenFile: {string.Join(", ", t.Result)}"), System.Threading.Tasks.TaskScheduler.Default);
     }
     else if (e.Key is Key.F11)
     {
