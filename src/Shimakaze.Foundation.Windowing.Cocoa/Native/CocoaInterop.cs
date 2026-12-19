@@ -24,6 +24,13 @@ internal readonly struct CGRect(double x, double y, double width, double height)
     public readonly CGSize Size = new(width, height);
 }
 
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct NSRange(nuint location, nuint length)
+{
+    public readonly nuint Location = location;
+    public readonly nuint Length = length;
+}
+
 [Flags]
 internal enum NSWindowStyleMask : ulong
 {
@@ -32,4 +39,24 @@ internal enum NSWindowStyleMask : ulong
     Closable = 1 << 1,
     Miniaturizable = 1 << 2,
     Resizable = 1 << 3,
+    FullScreen = 1 << 14,
+}
+
+/// <summary>
+/// 表示 Objective-C 自动释放池作用域。
+/// </summary>
+internal readonly ref struct AutoReleasePool
+{
+    private readonly nint _pool;
+
+    public AutoReleasePool()
+    {
+        _pool = ObjC.AutoreleasePoolPush();
+    }
+
+    public void Dispose()
+    {
+        if (_pool is not 0)
+            ObjC.AutoreleasePoolPop(_pool);
+    }
 }

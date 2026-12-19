@@ -15,6 +15,12 @@ namespace Shimakaze.Foundation.Windowing.Cocoa;
 [SupportedOSPlatform("macos")]
 internal sealed unsafe class CocoaTrayIcon : ITrayIcon
 {
+    // NSEventMaskLeftMouseUp (1 << 2) | NSEventMaskRightMouseUp (1 << 4)
+    private const nuint ActionEventMask = (1u << 2) | (1u << 4);
+    private const nuint NSEventTypeRightMouseDown = 3;
+    private const nuint NSEventTypeRightMouseUp = 4;
+    private const nuint NSEventModifierFlagControl = 1u << 18;
+
     private static readonly Lock ClassLock = new();
     private static readonly ConcurrentDictionary<nint, CocoaTrayIcon> Targets = new();
     private static nint s_targetClass;
@@ -29,11 +35,17 @@ internal sealed unsafe class CocoaTrayIcon : ITrayIcon
     /// </summary>
     public CocoaTrayIcon()
     {
+        using AutoReleasePool pool = new();
+        AppKit.EnsureLoaded();
         nint statusBar = AppKit.Call("NSStatusBar", "systemStatusBar");
-        _statusItem = ObjC.Call(statusBar, "statusItemWithLength:", -1.0);
+        if (statusBar is 0)
+            return;
+
+        _statusItem = ObjC.Call(statusBar, "statusItemWithLength:", -1.0); // NSVariableStatusItemLength
         if (_statusItem is 0)
             return;
 
+        ObjC.Call(_statusItem, "retain");
         _button = ObjC.Call(_statusItem, "button");
         if (_button is not 0)
         {
@@ -44,6 +56,7 @@ internal sealed unsafe class CocoaTrayIcon : ITrayIcon
                 Targets[_target] = this;
                 ObjC.Call(_button, "setTarget:", _target);
                 ObjC.Call(_button, "setAction:", ObjC.RegisterSelector("onStatusItemClicked:"));
+                _ = ObjC.Call(_button, "sendActionOn:", ActionEventMask);
             }
         }
     }
@@ -54,9 +67,12 @@ internal sealed unsafe class CocoaTrayIcon : ITrayIcon
         get;
         set
         {
-            field = value;
+            field = value ?? string.Empty;
             if (_button is not 0)
-                ObjC.Call(_button, "setToolTip:", value);
+            {
+                using AutoReleasePool pool = new();
+                ObjC.Call(_button, "setToolTip:", field);
+            }
         }
     } = string.Empty;
 
@@ -68,7 +84,10 @@ internal sealed unsafe class CocoaTrayIcon : ITrayIcon
         {
             field = value;
             if (_statusItem is not 0)
+            {
+                using AutoReleasePool pool = new();
                 ObjC.Call(_statusItem, "setVisible:", value);
+            }
         }
     } = true;
 
@@ -84,9 +103,20 @@ internal sealed unsafe class CocoaTrayIcon : ITrayIcon
         if (_button is 0)
             return;
 
+        using AutoReleasePool pool = new();
         nint image = CocoaWindow.CreateNSImageFromRgba(rgbaData, width, height);
         if (image is not 0)
-            ObjC.Call(_button, "setImage:", image);
+        {
+            try
+            {
+                ObjC.Call(image, "setSize:", new CGSize(18, 18));
+                ObjC.Call(_button, "setImage:", image);
+            }
+            finally
+            {
+                ObjC.Call(image, "release");
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -96,17 +126,27 @@ internal sealed unsafe class CocoaTrayIcon : ITrayIcon
             return;
 
         _disposed = true;
+        using AutoReleasePool pool = new();
+
+        if (_button is not 0)
+        {
+            ObjC.Call(_button, "setTarget:", 0);
+            _button = 0;
+        }
+
         if (_statusItem is not 0)
         {
             nint statusBar = AppKit.Call("NSStatusBar", "systemStatusBar");
-            ObjC.Call(statusBar, "removeStatusItem:", _statusItem);
+            if (statusBar is not 0)
+                ObjC.Call(statusBar, "removeStatusItem:", _statusItem);
+            ObjC.Call(_statusItem, "release");
             _statusItem = 0;
-            _button = 0;
         }
 
         if (_target is not 0)
         {
             Targets.TryRemove(_target, out _);
+            ObjC.Call(_target, "release");
             _target = 0;
         }
     }
@@ -116,7 +156,7 @@ internal sealed unsafe class CocoaTrayIcon : ITrayIcon
         if (s_targetClass is not 0)
             return s_targetClass;
 
-        lock (ClassLock)
+        using (ClassLock.EnterScope())
         {
             if (s_targetClass is not 0)
                 return s_targetClass;
@@ -141,7 +181,9 @@ internal sealed unsafe class CocoaTrayIcon : ITrayIcon
         if (currentEvent is not 0)
         {
             nuint eventType = ObjC.CallNUInt(currentEvent, "type");
-            if (eventType is 3 or 4)
+            nuint modifiers = ObjC.CallNUInt(currentEvent, "modifierFlags");
+            if (eventType is NSEventTypeRightMouseDown or NSEventTypeRightMouseUp
+                || (modifiers & NSEventModifierFlagControl) is not 0)
             {
                 trayIcon.RightClicked?.Invoke(trayIcon, EventArgs.Empty);
                 return;

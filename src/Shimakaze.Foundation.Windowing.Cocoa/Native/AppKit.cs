@@ -5,13 +5,65 @@ namespace Shimakaze.Foundation.Windowing.Cocoa.Native;
 internal static partial class AppKit
 {
     private const string AppKitFramework = "/System/Library/Frameworks/AppKit.framework/AppKit";
+    private const string CoreGraphicsFramework = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+    private const string CoreVideoFramework = "/System/Library/Frameworks/CoreVideo.framework/CoreVideo";
+
+    private static bool s_initialized;
+
+    /// <summary>
+    /// 确保 AppKit 框架已加载到进程中，使所有 AppKit Objective-C 类对运行时可见。
+    /// </summary>
+    public static void EnsureLoaded()
+    {
+        if (s_initialized)
+            return;
+
+        _ = NSApplicationLoad();
+        s_initialized = true;
+    }
 
     public static nint GetClass(string name)
-        => objc_getClass(name);
+    {
+        EnsureLoaded();
+        return ObjC.GetClass(name);
+    }
 
     public static nint Call(string className, string sel)
-        => ObjC.objc_msgSend(objc_getClass(className), ObjC.sel_registerName(sel));
+    {
+        EnsureLoaded();
+        return ObjC.Call(ObjC.GetClass(className), sel);
+    }
 
-    [LibraryImport(AppKitFramework, StringMarshalling = StringMarshalling.Utf8)]
-    private static partial nint objc_getClass(string name);
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly struct CVTime
+    {
+        public readonly long TimeValue;
+        public readonly int TimeScale;
+        public readonly int Flags;
+    }
+
+    [LibraryImport(AppKitFramework)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal static partial bool NSApplicationLoad();
+
+    [LibraryImport(CoreGraphicsFramework)]
+    internal static partial nint CGDisplayCopyDisplayMode(uint display);
+
+    [LibraryImport(CoreGraphicsFramework)]
+    internal static partial double CGDisplayModeGetRefreshRate(nint mode);
+
+    [LibraryImport(CoreGraphicsFramework)]
+    internal static partial void CGDisplayModeRelease(nint mode);
+
+    [LibraryImport(CoreGraphicsFramework)]
+    internal static partial int CGAssociateMouseAndMouseCursorPosition(int connected);
+
+    [LibraryImport(CoreVideoFramework)]
+    internal static partial int CVDisplayLinkCreateWithCGDisplay(uint displayId, out nint displayLinkOut);
+
+    [LibraryImport(CoreVideoFramework)]
+    internal static partial CVTime CVDisplayLinkGetNominalOutputVideoRefreshPeriod(nint displayLink);
+
+    [LibraryImport(CoreVideoFramework)]
+    internal static partial void CVDisplayLinkRelease(nint displayLink);
 }

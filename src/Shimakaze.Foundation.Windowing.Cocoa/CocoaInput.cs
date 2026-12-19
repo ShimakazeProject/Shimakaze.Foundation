@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+using System.Collections.Generic;
 using System.Runtime.Versioning;
 
 using Shimakaze.Foundation.Windowing.Input;
@@ -7,6 +9,21 @@ namespace Shimakaze.Foundation.Windowing.Cocoa;
 [SupportedOSPlatform("macos")]
 internal static class CocoaInput
 {
+    private static readonly FrozenDictionary<Key, uint> KeyToVirtualKeyCode = BuildReverseKeyMap();
+
+    private static FrozenDictionary<Key, uint> BuildReverseKeyMap()
+    {
+        Dictionary<Key, uint> map = [];
+        for (ushort code = 0; code <= 0x80; code++)
+        {
+            var key = MapKey(code);
+            if (key is not Key.None)
+                map.TryAdd(key, code);
+        }
+
+        return map.ToFrozenDictionary();
+    }
+
     public static KeyModifiers MapModifiers(nuint flags)
     {
         var modifiers = KeyModifiers.None;
@@ -86,6 +103,7 @@ internal static class CocoaInput
         0x2B => Key.Comma,
         0x2F => Key.Period,
         0x2C => Key.Slash,
+        0x0A => Key.NonUsBackslash,
         0x39 => Key.CapsLock,
         0x7A => Key.F1,
         0x78 => Key.F2,
@@ -107,15 +125,38 @@ internal static class CocoaInput
         0x4F => Key.F18,
         0x50 => Key.F19,
         0x5A => Key.F20,
+        0x72 => Key.Insert,
+        0x73 => Key.Home,
+        0x74 => Key.PageUp,
+        0x75 => Key.Delete,
+        0x77 => Key.End,
+        0x79 => Key.PageDown,
         0x7B => Key.Left,
         0x7C => Key.Right,
         0x7D => Key.Down,
         0x7E => Key.Up,
-        0x75 => Key.Delete,
-        0x73 => Key.Home,
-        0x77 => Key.End,
-        0x74 => Key.PageUp,
-        0x79 => Key.PageDown,
+        0x47 => Key.NumLock,
+        0x4B => Key.KeypadDivide,
+        0x43 => Key.KeypadMultiply,
+        0x4E => Key.KeypadSubtract,
+        0x45 => Key.KeypadAdd,
+        0x4C => Key.KeypadEnter,
+        0x53 => Key.Keypad1,
+        0x54 => Key.Keypad2,
+        0x55 => Key.Keypad3,
+        0x56 => Key.Keypad4,
+        0x57 => Key.Keypad5,
+        0x58 => Key.Keypad6,
+        0x59 => Key.Keypad7,
+        0x5B => Key.Keypad8,
+        0x5C => Key.Keypad9,
+        0x52 => Key.Keypad0,
+        0x41 => Key.KeypadPeriod,
+        0x51 => Key.KeypadEqual,
+        0x6E => Key.Application,
+        0x48 => Key.VolumeUp,
+        0x49 => Key.VolumeDown,
+        0x4A => Key.Mute,
         0x38 => Key.LeftShift,
         0x3C => Key.RightShift,
         0x3B => Key.LeftControl,
@@ -126,4 +167,31 @@ internal static class CocoaInput
         0x36 => Key.RightSuper,
         _ => Key.None,
     };
+
+    public static bool TryMapToVirtualKeyCode(Key key, out uint keyCode)
+        => KeyToVirtualKeyCode.TryGetValue(key, out keyCode);
+
+    public static nuint GetModifierBitForKey(Key key)
+    {
+        if (key is Key.LeftShift)
+            return 0x0002u;
+        if (key is Key.RightShift)
+            return 0x0004u;
+        if (key is Key.LeftControl)
+            return 0x0001u;
+        if (key is Key.RightControl)
+            return 0x2000u;
+        if (key is Key.LeftAlt)
+            return 0x0020u;
+        if (key is Key.RightAlt)
+            return 0x0040u;
+        if (key is Key.LeftSuper)
+            return 0x0008u;
+        if (key is Key.RightSuper)
+            return 0x0010u;
+        if (key is Key.CapsLock)
+            return 1u << 16;
+
+        return 0;
+    }
 }
