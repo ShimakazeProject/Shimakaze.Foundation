@@ -408,19 +408,26 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         if (GCHandle.FromIntPtr(data).Target is not WaylandClipboard clipboard)
             return;
 
-        if (clipboard._dndOffer is 0 || clipboard._dndSurface is 0)
+        nint offer = clipboard._dndOffer;
+        nint surface = clipboard._dndSurface;
+        if (offer is 0 || surface is 0)
             return;
 
-        byte[]? bytes = clipboard.ReceiveBytesFromOffer(clipboard._dndOffer, UriListMimeType);
-        uint version = WaylandClient.wl_proxy_get_version(clipboard._dndOffer);
-        if (version >= 3)
+        byte[]? bytes = clipboard.ReceiveBytesFromOffer(offer, UriListMimeType);
+
+        // 等待数据期间可能已收到 leave 事件并销毁了 offer，仅当 offer 仍有效时发送 finish。
+        if (clipboard._dndOffer == offer)
         {
-            WaylandClient.wl_proxy_marshal_flags(clipboard._dndOffer, 3, null, version, 0);
-            _ = WaylandClient.wl_display_flush(clipboard._application.Display);
+            uint version = WaylandClient.wl_proxy_get_version(offer);
+            if (version >= 3)
+            {
+                WaylandClient.wl_proxy_marshal_flags(offer, 3, null, version, 0);
+                _ = WaylandClient.wl_display_flush(clipboard._application.Display);
+            }
         }
 
         if (bytes is not null
-            && clipboard._application.Windows.TryGetValue(clipboard._dndSurface, out var window))
+            && clipboard._application.Windows.TryGetValue(surface, out var window))
         {
             var files = ParseUriList(bytes);
             if (files.Count > 0)
