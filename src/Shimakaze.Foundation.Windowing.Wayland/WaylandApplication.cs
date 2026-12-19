@@ -804,9 +804,14 @@ public sealed unsafe class WaylandApplication : Application
         app.LastSerial = serial;
         var mapped = WaylandInput.MapMouseButton(button);
         if (state is 1)
-            app._pointerWindow.RaiseMouseDown(new(mapped, app._pointerPosition, app._modifiers));
+        {
+            if (!app._pointerWindow.HandleClientSidePointerButton(mapped, app._pointerPosition, serial))
+                app._pointerWindow.RaiseMouseDown(new(mapped, app._pointerPosition, app._modifiers));
+        }
         else
+        {
             app._pointerWindow.RaiseMouseUp(new(mapped, app._pointerPosition, app._modifiers));
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

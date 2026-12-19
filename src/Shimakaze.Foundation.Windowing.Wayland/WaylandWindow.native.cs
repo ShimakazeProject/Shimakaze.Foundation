@@ -88,8 +88,9 @@ public sealed unsafe partial class WaylandWindow
         if (GCHandle.FromIntPtr(data).Target is not WaylandWindow window)
             return;
 
-        // mode: 1 = client_side（本库不绘制装饰，等同无边框），2 = server_side。
-        window._isBorderless = mode is 1u;
+        // mode: 1 = client_side（客户端自行绘制装饰），2 = server_side。
+        window._decorationMode = mode;
+        window.Invalidate();
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

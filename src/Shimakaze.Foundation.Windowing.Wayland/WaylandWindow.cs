@@ -15,6 +15,10 @@ namespace Shimakaze.Foundation.Windowing.Wayland;
 [SupportedOSPlatform("linux")]
 public sealed unsafe partial class WaylandWindow : Window
 {
+    private const int ClientDecorationTitleBarHeight = 30;
+    private const int ClientDecorationButtonWidth = 46;
+    private const int ClientDecorationEdgeSize = 8;
+
     private readonly WaylandApplication _app;
     private readonly GCHandle _selfHandle;
     private readonly nint* _xdgSurfaceListener;
@@ -53,6 +57,8 @@ public sealed unsafe partial class WaylandWindow : Window
     private bool _isImeEnabled = true;
     private double _opacity = 1.0;
     private WindowState _state = WindowState.Normal;
+    private bool _bufferDirty;
+    private uint _decorationMode;
 
     /// <summary>
     /// 初始化 <see cref="WaylandWindow"/> 类的新实例并创建底层 Wayland 表面与 <c>xdg_toplevel</c>。
@@ -151,13 +157,14 @@ public sealed unsafe partial class WaylandWindow : Window
                 WaylandClient.wl_proxy_get_version(_xdgToplevel),
                 0,
                 value);
+            Invalidate();
         }
     }
 
     /// <inheritdoc />
     public override WindowCapabilities Capabilities =>
         WindowCapabilities.MinMaxSize
-        | (_decoration is not 0 ? WindowCapabilities.Borderless : WindowCapabilities.None)
+        | WindowCapabilities.Borderless
         | WindowCapabilities.Fullscreen
         | WindowCapabilities.CustomCursor
         | WindowCapabilities.Ime
@@ -232,22 +239,24 @@ public sealed unsafe partial class WaylandWindow : Window
         set
         {
             EnsureNotDestroyed();
-            // 合成器不支持 xdg-decoration 时无法取消服务器端装饰。
-            if (_decoration is 0)
-                return;
             if (_isBorderless == value)
                 return;
 
             _isBorderless = value;
-            // 1 = client_side（本库不绘制装饰，即无边框），2 = server_side。
-            WaylandClient.wl_proxy_marshal_flags(
-                _decoration,
-                1,
-                null,
-                WaylandClient.wl_proxy_get_version(_decoration),
-                0,
-                value ? 1u : 2u);
-            _ = WaylandClient.wl_display_flush(_app.Display);
+            // 1 = client_side（不请求服务器端装饰，由本库自行绘制或保持无边框），2 = server_side。
+            if (_decoration is not 0)
+            {
+                WaylandClient.wl_proxy_marshal_flags(
+                    _decoration,
+                    1,
+                    null,
+                    WaylandClient.wl_proxy_get_version(_decoration),
+                    0,
+                    value ? 1u : 2u);
+                _ = WaylandClient.wl_display_flush(_app.Display);
+            }
+
+            Invalidate();
         }
     }
 
@@ -682,7 +691,7 @@ public sealed unsafe partial class WaylandWindow : Window
 
         int width = Math.Max(1, (int)Math.Round(_size.Width));
         int height = Math.Max(1, (int)Math.Round(_size.Height));
-        if (_shmBuffer is not 0 && _bufferWidth == width && _bufferHeight == height)
+        if (_shmBuffer is not 0 && _bufferWidth == width && _bufferHeight == height && !_bufferDirty)
             return false;
 
         int stride = width * 4;
@@ -690,8 +699,7 @@ public sealed unsafe partial class WaylandWindow : Window
         if (!EnsureShmPool(size))
             return false;
 
-        // ARGB8888（小端内存序 B G R A）：先用浅灰色占位填充整个窗口。
-        new Span<uint>((void*)_shmMap, width * height).Fill(0xFFF0F0F0u);
+        DrawWindowContent(width, height);
 
         nint buffer = WaylandClient.wl_proxy_marshal_flags(
             _shmPool,
@@ -721,6 +729,7 @@ public sealed unsafe partial class WaylandWindow : Window
         _bufferWidth = width;
         _bufferHeight = height;
         _bufferReleased = false;
+        _bufferDirty = false;
         return true;
     }
 
@@ -857,7 +866,11 @@ public sealed unsafe partial class WaylandWindow : Window
 
     private void ApplyConfigureStates(bool maximized, bool fullscreen, bool activated)
     {
-        _isFullscreen = fullscreen;
+        if (_isFullscreen != fullscreen)
+        {
+            _isFullscreen = fullscreen;
+            Invalidate();
+        }
         if (maximized)
             SetState(WindowState.Maximized);
         else if (_state is WindowState.Maximized)
@@ -891,4 +904,174 @@ public sealed unsafe partial class WaylandWindow : Window
 
     private void EnsureNotDestroyed()
         => ObjectDisposedException.ThrowIf(_surface is 0, this);
+
+    private bool UseClientDecorations
+        => !_isBorderless
+        && !_isFullscreen
+        && (_decoration is 0 || _decorationMode is 1u);
+
+    private void Invalidate()
+    {
+        if (_surface is 0)
+            return;
+
+        _bufferDirty = true;
+        if (_isVisible && _configured)
+            CommitSurface();
+    }
+
+    private void DrawWindowContent(int width, int height)
+    {
+        Span<uint> pixels = new((void*)_shmMap, width * height);
+        pixels.Fill(0xFFF0F0F0u);
+
+        if (!UseClientDecorations)
+            return;
+
+        const uint borderColor = 0xFF8A8A8A;
+        const uint titleBackground = 0xFF3B6EA5;
+        const uint titleSeparator = 0xFF2B2B2B;
+        const uint symbolColor = 0xFFFFFFFF;
+
+        int titleHeight = Math.Min(ClientDecorationTitleBarHeight, height);
+        pixels[..(titleHeight * width)].Fill(titleBackground);
+        pixels[..width].Fill(borderColor);
+        pixels[((height - 1) * width)..].Fill(borderColor);
+        for (int y = 0; y < height; y++)
+        {
+            pixels[y * width] = borderColor;
+            pixels[(y * width) + width - 1] = borderColor;
+        }
+
+        if (titleHeight < height)
+            pixels[((titleHeight - 1) * width)..(titleHeight * width)].Fill(titleSeparator);
+
+        if (titleHeight < 15 || width < (ClientDecorationButtonWidth * 3) + 2)
+            return;
+
+        int closeX = width - 1 - ClientDecorationButtonWidth;
+        int maximizeX = closeX - ClientDecorationButtonWidth;
+        int minimizeX = maximizeX - ClientDecorationButtonWidth;
+        int centerY = titleHeight / 2;
+
+        DrawCloseIcon(pixels, width, closeX + (ClientDecorationButtonWidth / 2), centerY, symbolColor);
+        DrawMaximizeIcon(pixels, width, maximizeX + (ClientDecorationButtonWidth / 2), centerY, symbolColor);
+        DrawMinimizeIcon(pixels, width, minimizeX + (ClientDecorationButtonWidth / 2), centerY, symbolColor);
+    }
+
+    private static void DrawCloseIcon(Span<uint> pixels, int width, int centerX, int centerY, uint color)
+    {
+        for (int i = -5; i <= 5; i++)
+        {
+            SetPixel(pixels, width, centerX + i, centerY + i, color);
+            SetPixel(pixels, width, centerX + i, centerY - i, color);
+        }
+    }
+
+    private static void DrawMaximizeIcon(Span<uint> pixels, int width, int centerX, int centerY, uint color)
+    {
+        for (int i = -5; i <= 5; i++)
+        {
+            SetPixel(pixels, width, centerX + i, centerY - 5, color);
+            SetPixel(pixels, width, centerX + i, centerY + 5, color);
+            SetPixel(pixels, width, centerX - 5, centerY + i, color);
+            SetPixel(pixels, width, centerX + 5, centerY + i, color);
+        }
+    }
+
+    private static void DrawMinimizeIcon(Span<uint> pixels, int width, int centerX, int centerY, uint color)
+    {
+        for (int i = -5; i <= 5; i++)
+            SetPixel(pixels, width, centerX + i, centerY, color);
+    }
+
+    private static void SetPixel(Span<uint> pixels, int width, int x, int y, uint color)
+    {
+        if (x < 0 || x >= width || y < 0)
+            return;
+
+        int index = (y * width) + x;
+        if ((uint)index < (uint)pixels.Length)
+            pixels[index] = color;
+    }
+
+    internal bool HandleClientSidePointerButton(MouseButton button, LogicalPoint position, uint serial)
+    {
+        if (button is not MouseButton.Left || !UseClientDecorations || !_isVisible)
+            return false;
+
+        int width = Math.Max(1, (int)Math.Round(_size.Width));
+        int height = Math.Max(1, (int)Math.Round(_size.Height));
+        int x = (int)Math.Floor(position.X);
+        int y = (int)Math.Floor(position.Y);
+        if (x < 0 || y < 0 || x >= width || y >= height)
+            return false;
+
+        uint edges = 0;
+        if (x < ClientDecorationEdgeSize)
+            edges |= 4; // left
+        if (x >= width - ClientDecorationEdgeSize)
+            edges |= 8; // right
+        if (y < ClientDecorationEdgeSize)
+            edges |= 1; // top
+        if (y >= height - ClientDecorationEdgeSize)
+            edges |= 2; // bottom
+        if (edges is not 0)
+        {
+            if (_app.Seat is not 0)
+            {
+                WaylandClient.wl_proxy_marshal_flags(
+                    _xdgToplevel,
+                    6,
+                    null,
+                    WaylandClient.wl_proxy_get_version(_xdgToplevel),
+                    0,
+                    _app.Seat,
+                    serial,
+                    edges);
+                _ = WaylandClient.wl_display_flush(_app.Display);
+            }
+
+            return true;
+        }
+
+        if (y >= ClientDecorationTitleBarHeight)
+            return false;
+
+        if (x >= width - ClientDecorationButtonWidth)
+        {
+            Close();
+            return true;
+        }
+
+        if (x >= width - (ClientDecorationButtonWidth * 2))
+        {
+            if (_state is WindowState.Maximized)
+                Restore();
+            else
+                Maximize();
+            return true;
+        }
+
+        if (x >= width - (ClientDecorationButtonWidth * 3))
+        {
+            Minimize();
+            return true;
+        }
+
+        if (_app.Seat is not 0)
+        {
+            WaylandClient.wl_proxy_marshal_flags(
+                _xdgToplevel,
+                5,
+                null,
+                WaylandClient.wl_proxy_get_version(_xdgToplevel),
+                0,
+                _app.Seat,
+                serial);
+            _ = WaylandClient.wl_display_flush(_app.Display);
+        }
+
+        return true;
+    }
 }
