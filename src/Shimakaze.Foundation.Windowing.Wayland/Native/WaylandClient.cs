@@ -23,6 +23,18 @@ internal static unsafe partial class WaylandClient
     internal static partial int wl_display_flush(nint display);
 
     [LibraryImport(WaylandLib)]
+    internal static partial int wl_display_get_fd(nint display);
+
+    [LibraryImport(WaylandLib)]
+    internal static partial int wl_display_prepare_read(nint display);
+
+    [LibraryImport(WaylandLib)]
+    internal static partial int wl_display_read_events(nint display);
+
+    [LibraryImport(WaylandLib)]
+    internal static partial void wl_display_cancel_read(nint display);
+
+    [LibraryImport(WaylandLib)]
     internal static partial int wl_proxy_add_listener(nint proxy, nint* implementation, nint data);
 
     [LibraryImport(WaylandLib)]
@@ -66,35 +78,65 @@ internal static unsafe partial class WaylandClient
 
     [LibraryImport(WaylandLib)]
     internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, int arg0, int arg1, int arg2, int arg3);
+
+    [LibraryImport(WaylandLib)]
+    internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, nint arg0, nint arg1);
+
+    [LibraryImport(WaylandLib)]
+    internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, int arg0, int arg1);
+
+    [LibraryImport(WaylandLib)]
+    internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, nint arg0, int arg1, uint arg2);
+
+    [LibraryImport(WaylandLib)]
+    internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, nint arg0, int arg1, int arg2, int arg3, int arg4, uint arg5);
+
+    [LibraryImport(WaylandLib)]
+    internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, uint arg0, uint arg1);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PollFd
+    {
+        public int Fd;
+        public short Events;
+        public short Revents;
+    }
+
+    [LibraryImport("libc", EntryPoint = "poll", SetLastError = true)]
+    internal static partial int Poll(PollFd* fds, nuint nfds, int timeout);
 }
 
 internal static unsafe class WaylandInterfaces
 {
-    public static readonly WlInterface* WlRegistry = CreateInterface("wl_registry", 1);
-    public static readonly WlInterface* WlCompositor = CreateInterface("wl_compositor", 4);
-    public static readonly WlInterface* WlSurface = CreateInterface("wl_surface", 4);
-    public static readonly WlInterface* XdgWmBase = CreateInterface("xdg_wm_base", 2);
-    public static readonly WlInterface* XdgSurface = CreateInterface("xdg_surface", 2);
-    public static readonly WlInterface* XdgToplevel = CreateInterface("xdg_toplevel", 2);
-    public static readonly WlInterface* WlSeat = CreateInterface("wl_seat", 5);
-    public static readonly WlInterface* WlPointer = CreateInterface("wl_pointer", 5);
-    public static readonly WlInterface* WlKeyboard = CreateInterface("wl_keyboard", 5);
-    public static readonly WlInterface* WlDataDeviceManager = CreateInterface("wl_data_device_manager", 3);
-    public static readonly WlInterface* WlDataDevice = CreateInterface("wl_data_device", 3);
-    public static readonly WlInterface* WlDataSource = CreateInterface("wl_data_source", 3);
-    public static readonly WlInterface* WlDataOffer = CreateInterface("wl_data_offer", 3);
-    public static readonly WlInterface* WlOutput = CreateInterface("wl_output", 4);
-    public static readonly WlInterface* WlShm = CreateInterface("wl_shm", 1);
-    public static readonly WlInterface* WlShmPool = CreateInterface("wl_shm_pool", 1);
-    public static readonly WlInterface* WlBuffer = CreateInterface("wl_buffer", 1);
-    public static readonly WlInterface* ZwpTextInputManagerV3 = CreateInterface("zwp_text_input_manager_v3", 1);
-    public static readonly WlInterface* ZwpTextInputV3 = CreateInterface("zwp_text_input_v3", 1);
+    private static readonly nint s_waylandClient = NativeLibrary.Load("libwayland-client.so.0");
 
-    private static WlInterface* CreateInterface(string name, int version)
-    {
-        var iface = (WlInterface*)NativeMemory.AllocZeroed((nuint)sizeof(WlInterface));
-        iface->Name = (byte*)Marshal.StringToCoTaskMemUTF8(name);
-        iface->Version = version;
-        return iface;
-    }
+    public static readonly WlInterface* WlRegistry = Get("wl_registry_interface");
+    public static readonly WlInterface* WlCompositor = Get("wl_compositor_interface");
+    public static readonly WlInterface* WlSurface = Get("wl_surface_interface");
+    public static readonly WlInterface* WlSeat = Get("wl_seat_interface");
+    public static readonly WlInterface* WlPointer = Get("wl_pointer_interface");
+    public static readonly WlInterface* WlKeyboard = Get("wl_keyboard_interface");
+    public static readonly WlInterface* WlDataDeviceManager = Get("wl_data_device_manager_interface");
+    public static readonly WlInterface* WlDataDevice = Get("wl_data_device_interface");
+    public static readonly WlInterface* WlDataSource = Get("wl_data_source_interface");
+    public static readonly WlInterface* WlDataOffer = Get("wl_data_offer_interface");
+    public static readonly WlInterface* WlOutput = Get("wl_output_interface");
+    public static readonly WlInterface* WlShm = Get("wl_shm_interface");
+    public static readonly WlInterface* WlShmPool = Get("wl_shm_pool_interface");
+    public static readonly WlInterface* WlBuffer = Get("wl_buffer_interface");
+
+    // 扩展协议（xdg-shell / text-input-unstable-v3）由 WaylandProtocols 构建完整接口表；
+    // 核心协议的接口表直接从 libwayland-client 导出的全局符号获取。
+    public static readonly WlInterface* XdgWmBase = WaylandProtocols.XdgWmBase;
+    public static readonly WlInterface* XdgPositioner = WaylandProtocols.XdgPositioner;
+    public static readonly WlInterface* XdgSurface = WaylandProtocols.XdgSurface;
+    public static readonly WlInterface* XdgToplevel = WaylandProtocols.XdgToplevel;
+    public static readonly WlInterface* XdgPopup = WaylandProtocols.XdgPopup;
+    public static readonly WlInterface* ZwpTextInputManagerV3 = WaylandProtocols.ZwpTextInputManagerV3;
+    public static readonly WlInterface* ZwpTextInputV3 = WaylandProtocols.ZwpTextInputV3;
+    public static readonly WlInterface* ZxdgDecorationManagerV1 = WaylandProtocols.ZxdgDecorationManagerV1;
+    public static readonly WlInterface* ZxdgToplevelDecorationV1 = WaylandProtocols.ZxdgToplevelDecorationV1;
+
+    private static WlInterface* Get(string symbol)
+        => (WlInterface*)NativeLibrary.GetExport(s_waylandClient, symbol);
 }

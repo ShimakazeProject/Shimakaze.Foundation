@@ -103,4 +103,73 @@ internal static class WaylandInput
         126 => Key.RightSuper,
         _ => Key.None,
     };
+
+    public static string? FormatTrigger(Key key, KeyModifiers modifiers)
+    {
+        string? keysym = MapKeySym(key);
+        if (keysym is null)
+            return null;
+
+        string trigger = string.Empty;
+        if (modifiers.HasFlag(KeyModifiers.Control))
+            trigger += "CTRL+";
+        if (modifiers.HasFlag(KeyModifiers.Alt))
+            trigger += "ALT+";
+        if (modifiers.HasFlag(KeyModifiers.Shift))
+            trigger += "SHIFT+";
+        if (modifiers.HasFlag(KeyModifiers.Super))
+            trigger += "LOGO+";
+
+        return trigger + keysym;
+    }
+
+    private static string? MapKeySym(Key key) => (int)key switch
+    {
+        >= (int)Key.A and <= (int)Key.Z => ((char)('a' + ((int)key - (int)Key.A))).ToString(),
+        >= (int)Key.D1 and <= (int)Key.D9 => ((char)('1' + ((int)key - (int)Key.D1))).ToString(),
+        (int)Key.D0 => "0",
+        >= (int)Key.F1 and <= (int)Key.F12 => $"F{(int)key - (int)Key.F1 + 1}",
+        >= (int)Key.F13 and <= (int)Key.F24 => $"F{(int)key - (int)Key.F13 + 13}",
+        (int)Key.Enter => "Return",
+        (int)Key.Escape => "Escape",
+        (int)Key.Backspace => "BackSpace",
+        (int)Key.Tab => "Tab",
+        (int)Key.Space => "space",
+        (int)Key.Minus => "minus",
+        (int)Key.Equal => "equal",
+        (int)Key.LeftBracket => "bracketleft",
+        (int)Key.RightBracket => "bracketright",
+        (int)Key.Backslash => "backslash",
+        (int)Key.Semicolon => "semicolon",
+        (int)Key.Apostrophe => "apostrophe",
+        (int)Key.Grave => "grave",
+        (int)Key.Comma => "comma",
+        (int)Key.Period => "period",
+        (int)Key.Slash => "slash",
+        (int)Key.CapsLock => "Caps_Lock",
+        (int)Key.PrintScreen => "Print",
+        (int)Key.ScrollLock => "Scroll_Lock",
+        (int)Key.Pause => "Pause",
+        (int)Key.Insert => "Insert",
+        (int)Key.Home => "Home",
+        (int)Key.PageUp => "Prior",
+        (int)Key.Delete => "Delete",
+        (int)Key.End => "End",
+        (int)Key.PageDown => "Next",
+        (int)Key.Right => "Right",
+        (int)Key.Left => "Left",
+        (int)Key.Down => "Down",
+        (int)Key.Up => "Up",
+        (int)Key.NumLock => "Num_Lock",
+        (int)Key.KeypadDivide => "KP_Divide",
+        (int)Key.KeypadMultiply => "KP_Multiply",
+        (int)Key.KeypadSubtract => "KP_Subtract",
+        (int)Key.KeypadAdd => "KP_Add",
+        (int)Key.KeypadEnter => "KP_Enter",
+        >= (int)Key.Keypad1 and <= (int)Key.Keypad9 => $"KP_{((int)key - (int)Key.Keypad1) + 1}",
+        (int)Key.Keypad0 => "KP_0",
+        (int)Key.KeypadPeriod => "KP_Decimal",
+        (int)Key.KeypadEqual => "KP_Equal",
+        _ => null,
+    };
 }

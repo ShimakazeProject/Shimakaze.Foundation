@@ -14,6 +14,7 @@ public sealed unsafe partial class WaylandWindow
             return;
 
         WaylandClient.wl_proxy_marshal_flags(xdgSurface, 4, null, WaylandClient.wl_proxy_get_version(xdgSurface), 0, serial);
+        window._configured = true;
         window.CommitSurface();
     }
 
@@ -23,8 +24,70 @@ public sealed unsafe partial class WaylandWindow
         if (GCHandle.FromIntPtr(data).Target is not WaylandWindow window)
             return;
 
+        bool maximized = false;
+        bool fullscreen = false;
+        bool activated = false;
+        if (states is not 0)
+        {
+            WlArray* array = (WlArray*)states;
+            if (array->Data is not 0)
+            {
+                uint* values = (uint*)array->Data;
+                int count = (int)(array->Size / sizeof(uint));
+                for (int i = 0; i < count; i++)
+                {
+                    switch (values[i])
+                    {
+                        case 1: // maximized
+                            maximized = true;
+                            break;
+                        case 2: // fullscreen
+                            fullscreen = true;
+                            break;
+                        case 4: // activated
+                            activated = true;
+                            break;
+                    }
+                }
+            }
+        }
+
+        window.ApplyConfigureStates(maximized, fullscreen, activated);
+
         if (width > 0 && height > 0)
-            window.Size = new(width, height);
+        {
+            window._inConfigure = true;
+            try
+            {
+                window.Size = new(width, height);
+            }
+            finally
+            {
+                window._inConfigure = false;
+            }
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnBufferRelease(nint data, nint buffer)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandWindow window)
+            return;
+
+        if (buffer == window._shmBuffer)
+            window._bufferReleased = true;
+        else if (window._retiredBuffers.Remove(buffer))
+            DestroyBufferObject(buffer);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnDecorationConfigure(nint data, nint decoration, uint mode)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandWindow window)
+            return;
+
+        // mode: 1 = client_side（本库不绘制装饰，等同无边框），2 = server_side。
+        window._isBorderless = mode is 1u;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

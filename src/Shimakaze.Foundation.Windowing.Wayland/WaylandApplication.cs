@@ -19,6 +19,7 @@ namespace Shimakaze.Foundation.Windowing.Wayland;
 public sealed unsafe class WaylandApplication : Application
 {
     private readonly CancellationTokenSource _cancellationTokenSource = new();
+    private const short PollIn = 0x0001;
     private readonly GCHandle _selfHandle;
     private readonly nint* _registryListener;
     private readonly nint* _xdgWmBaseListener;
@@ -42,14 +43,18 @@ public sealed unsafe class WaylandApplication : Application
     internal nint Shm { get; private set; }
     internal nint TextInputManager { get; private set; }
     internal nint TextInput { get; private set; }
+    internal nint DecorationManager { get; private set; }
     internal uint LastSerial { get; private set; }
 
     private readonly WaylandClipboard _clipboard;
     private readonly XdgPortalTheme _themeMonitor;
+    private readonly XdgGlobalShortcuts _globalShortcuts = new();
+    private readonly Dictionary<int, XdgGlobalShortcuts.ShortcutRegistration> _hotkeyRegistrations = [];
     private WaylandWindow? _pointerWindow;
     private WaylandWindow? _keyboardWindow;
     private WaylandWindow? _imeWindow;
     private bool _imeComposing;
+    private bool _disposed;
     private string? _pendingPreeditText;
     private int _pendingPreeditCursor;
     private string? _pendingCommitText;
@@ -73,7 +78,8 @@ public sealed unsafe class WaylandApplication : Application
             1,
             WaylandInterfaces.WlRegistry,
             WaylandClient.wl_proxy_get_version(Display),
-            0);
+            0,
+            (nint)0);
 
         _registryListener = (nint*)NativeMemory.AllocZeroed((nuint)(2 * sizeof(nint)));
         _registryListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, byte*, uint, void>)&OnRegistryGlobal;
@@ -87,19 +93,24 @@ public sealed unsafe class WaylandApplication : Application
         _seatListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, void>)&OnSeatCapabilities;
         _seatListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte*, void>)&OnSeatName;
 
-        _pointerListener = (nint*)NativeMemory.AllocZeroed((nuint)(5 * sizeof(nint)));
+        _pointerListener = (nint*)NativeMemory.AllocZeroed((nuint)(9 * sizeof(nint)));
         _pointerListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, nint, int, int, void>)&OnPointerEnter;
         _pointerListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, nint, void>)&OnPointerLeave;
         _pointerListener[2] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, int, int, void>)&OnPointerMotion;
         _pointerListener[3] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, uint, uint, void>)&OnPointerButton;
         _pointerListener[4] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, int, void>)&OnPointerAxis;
+        _pointerListener[5] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnPointerFrame;
+        _pointerListener[6] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, void>)&OnPointerAxisSource;
+        _pointerListener[7] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, void>)&OnPointerAxisStop;
+        _pointerListener[8] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, int, void>)&OnPointerAxisDiscrete;
 
-        _keyboardListener = (nint*)NativeMemory.AllocZeroed((nuint)(5 * sizeof(nint)));
+        _keyboardListener = (nint*)NativeMemory.AllocZeroed((nuint)(6 * sizeof(nint)));
         _keyboardListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, int, uint, void>)&OnKeyboardKeymap;
         _keyboardListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, nint, nint, void>)&OnKeyboardEnter;
         _keyboardListener[2] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, nint, void>)&OnKeyboardLeave;
         _keyboardListener[3] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, uint, uint, void>)&OnKeyboardKey;
         _keyboardListener[4] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, uint, uint, uint, void>)&OnKeyboardModifiers;
+        _keyboardListener[5] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, int, int, void>)&OnKeyboardRepeatInfo;
 
         _outputListener = (nint*)NativeMemory.AllocZeroed((nuint)(6 * sizeof(nint)));
         _outputListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, int, int, int, int, int, byte*, byte*, int, void>)&OnOutputGeometry;
@@ -142,6 +153,7 @@ public sealed unsafe class WaylandApplication : Application
         | ApplicationCapabilities.FileDialog
         | ApplicationCapabilities.MessageBox
         | ApplicationCapabilities.TrayIcon
+        | ApplicationCapabilities.GlobalHotkey
         | ApplicationCapabilities.SystemTheme
         | ApplicationCapabilities.Monitors;
 
@@ -156,11 +168,35 @@ public sealed unsafe class WaylandApplication : Application
         {
             bool worked = ProcessDispatcherQueue(budget);
 
-            if (Display is not 0 && WaylandClient.wl_display_dispatch_pending(Display) > 0)
-                worked = true;
-
             if (Display is not 0)
+            {
+                // 先把已入队的 Wayland 事件派发掉；队列非空时 prepare_read 会失败。
+                while (WaylandClient.wl_display_prepare_read(Display) != 0)
+                {
+                    if (WaylandClient.wl_display_dispatch_pending(Display) < 0)
+                        return;
+                }
+
                 _ = WaylandClient.wl_display_flush(Display);
+
+                WaylandClient.PollFd pollFd = new()
+                {
+                    Fd = WaylandClient.wl_display_get_fd(Display),
+                    Events = PollIn,
+                };
+
+                if (WaylandClient.Poll(&pollFd, 1, worked ? 0 : 1) > 0)
+                {
+                    if (WaylandClient.wl_display_read_events(Display) < 0)
+                        return;
+                    if (WaylandClient.wl_display_dispatch_pending(Display) > 0)
+                        worked = true;
+                }
+                else
+                {
+                    WaylandClient.wl_display_cancel_read(Display);
+                }
+            }
 
             if (!worked)
                 Thread.Sleep(1);
@@ -179,8 +215,17 @@ public sealed unsafe class WaylandApplication : Application
     /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
+        if (_disposed)
+            return;
+
+        _disposed = true;
         if (disposing)
         {
+            foreach (XdgGlobalShortcuts.ShortcutRegistration registration in _hotkeyRegistrations.Values)
+                registration.Dispose();
+            _hotkeyRegistrations.Clear();
+
+            _globalShortcuts.Dispose();
             _themeMonitor.Dispose();
             _clipboard.Dispose();
             _cancellationTokenSource.Dispose();
@@ -222,6 +267,12 @@ public sealed unsafe class WaylandApplication : Application
             TextInputManager = 0;
         }
 
+        if (DecorationManager is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(DecorationManager);
+            DecorationManager = 0;
+        }
+
         if (Registry is not 0)
         {
             WaylandClient.wl_proxy_destroy(Registry);
@@ -258,11 +309,33 @@ public sealed unsafe class WaylandApplication : Application
     public override ITrayIcon? CreateTrayIcon() => new XdgTrayIcon();
 
     /// <inheritdoc />
-    protected override bool RegisterHotkeyCore(int id, Key key, KeyModifiers modifiers) => false;
+    protected override bool RegisterHotkeyCore(int id, Key key, KeyModifiers modifiers)
+    {
+        string? trigger = WaylandInput.FormatTrigger(key, modifiers);
+        if (trigger is null)
+            return false;
+
+        string shortcutId = $"shimakaze_hotkey_{id}";
+        XdgGlobalShortcuts.ShortcutRegistration? registration = _globalShortcuts.Register(
+            shortcutId,
+            $"Shimakaze.Foundation hotkey {trigger}",
+            trigger,
+            () =>
+            {
+                _ = Dispatcher.InvokeAsync(Threading.DispatcherPriority.Normal, () => RaiseHotkey(id));
+            });
+        if (registration is null)
+            return false;
+
+        _hotkeyRegistrations[id] = registration;
+        return true;
+    }
 
     /// <inheritdoc />
     protected override void UnregisterHotkeyCore(int id)
     {
+        if (_hotkeyRegistrations.Remove(id, out XdgGlobalShortcuts.ShortcutRegistration? registration))
+            registration.Dispose();
     }
 
     /// <inheritdoc />
@@ -345,6 +418,7 @@ public sealed unsafe class WaylandApplication : Application
                 0);
             _ = WaylandClient.wl_proxy_add_listener(app.Seat, app._seatListener, data);
             app.EnsureTextInput();
+            app._clipboard?.EnsureDataDevice();
         }
         else if (ifaceName is "wl_data_device_manager")
         {
@@ -358,6 +432,7 @@ public sealed unsafe class WaylandApplication : Application
                 "wl_data_device_manager",
                 Math.Min(version, 3u),
                 0);
+            app._clipboard?.EnsureDataDevice();
         }
         else if (ifaceName is "wl_shm")
         {
@@ -385,6 +460,19 @@ public sealed unsafe class WaylandApplication : Application
                 Math.Min(version, 1u),
                 0);
             app.EnsureTextInput();
+        }
+        else if (ifaceName is "zxdg_decoration_manager_v1")
+        {
+            app.DecorationManager = WaylandClient.wl_proxy_marshal_flags(
+                registry,
+                0,
+                WaylandInterfaces.ZxdgDecorationManagerV1,
+                Math.Min(version, 1u),
+                0,
+                name,
+                "zxdg_decoration_manager_v1",
+                Math.Min(version, 1u),
+                0);
         }
         else if (ifaceName is "wl_output")
         {
@@ -442,7 +530,7 @@ public sealed unsafe class WaylandApplication : Application
             return;
 
         uint version = WaylandClient.wl_proxy_get_version(TextInput);
-        WaylandClient.wl_proxy_marshal_flags(TextInput, 5, null, version, 0, x, y, width, height);
+        WaylandClient.wl_proxy_marshal_flags(TextInput, 6, null, version, 0, x, y, width, height);
         WaylandClient.wl_proxy_marshal_flags(TextInput, 7, null, version, 0);
         _ = WaylandClient.wl_display_flush(Display);
     }
@@ -458,6 +546,7 @@ public sealed unsafe class WaylandApplication : Application
             WaylandInterfaces.ZwpTextInputV3,
             WaylandClient.wl_proxy_get_version(TextInputManager),
             0,
+            (nint)0,
             Seat);
         if (TextInput is not 0)
             _ = WaylandClient.wl_proxy_add_listener(TextInput, _textInputListener, GCHandle.ToIntPtr(_selfHandle));
@@ -653,13 +742,13 @@ public sealed unsafe class WaylandApplication : Application
 
         if ((capabilities & 1u) is not 0 && app.Pointer is 0)
         {
-            app.Pointer = WaylandClient.wl_proxy_marshal_flags(seat, 0, WaylandInterfaces.WlPointer, WaylandClient.wl_proxy_get_version(seat), 0);
+            app.Pointer = WaylandClient.wl_proxy_marshal_flags(seat, 0, WaylandInterfaces.WlPointer, WaylandClient.wl_proxy_get_version(seat), 0, (nint)0);
             _ = WaylandClient.wl_proxy_add_listener(app.Pointer, app._pointerListener, data);
         }
 
         if ((capabilities & 2u) is not 0 && app.Keyboard is 0)
         {
-            app.Keyboard = WaylandClient.wl_proxy_marshal_flags(seat, 1, WaylandInterfaces.WlKeyboard, WaylandClient.wl_proxy_get_version(seat), 0);
+            app.Keyboard = WaylandClient.wl_proxy_marshal_flags(seat, 1, WaylandInterfaces.WlKeyboard, WaylandClient.wl_proxy_get_version(seat), 0, (nint)0);
             _ = WaylandClient.wl_proxy_add_listener(app.Keyboard, app._keyboardListener, data);
         }
     }
@@ -674,6 +763,12 @@ public sealed unsafe class WaylandApplication : Application
     {
         if (GCHandle.FromIntPtr(data).Target is WaylandApplication app && app.Windows.TryGetValue(surface, out var window))
         {
+            app.LastSerial = serial;
+            if (app._pointerWindow != window)
+            {
+                app._pointerWindow?.RaiseMouseLeave();
+                window.RaiseMouseEnter();
+            }
             app._pointerWindow = window;
             app._pointerPosition = new(sx >> 8, sy >> 8);
         }
@@ -682,8 +777,15 @@ public sealed unsafe class WaylandApplication : Application
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnPointerLeave(nint data, nint pointer, uint serial, nint surface)
     {
-        if (GCHandle.FromIntPtr(data).Target is WaylandApplication app)
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        app.LastSerial = serial;
+        if (app.Windows.TryGetValue(surface, out var window) && app._pointerWindow == window)
+        {
             app._pointerWindow = null;
+            window.RaiseMouseLeave();
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -721,6 +823,26 @@ public sealed unsafe class WaylandApplication : Application
             app._pointerWindow.RaiseMouseWheel(new(app._pointerPosition, 0, -delta, app._modifiers));
         else
             app._pointerWindow.RaiseMouseWheel(new(app._pointerPosition, delta, 0, app._modifiers));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPointerFrame(nint data, nint pointer)
+    {
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPointerAxisSource(nint data, nint pointer, uint axisSource)
+    {
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPointerAxisStop(nint data, nint pointer, uint time, uint axis)
+    {
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPointerAxisDiscrete(nint data, nint pointer, uint time, uint axis, int discrete)
+    {
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -764,5 +886,10 @@ public sealed unsafe class WaylandApplication : Application
     {
         if (GCHandle.FromIntPtr(data).Target is WaylandApplication app)
             app._modifiers = WaylandInput.MapModifiers(modsDepressed);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnKeyboardRepeatInfo(nint data, nint keyboard, int rate, int delay)
+    {
     }
 }
