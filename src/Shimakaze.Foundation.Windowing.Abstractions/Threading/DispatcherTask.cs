@@ -1,190 +1,123 @@
 ﻿using System;
+using System.Runtime.ExceptionServices;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Shimakaze.Foundation.Windowing.Threading;
 
-internal class DispatcherTask : IDispatcherTask, IDisposable
+/// <summary>
+/// 调度队列中的任务基类。仅供 <see cref="Dispatcher"/> 内部执行。
+/// </summary>
+internal abstract class DispatcherTask(DispatcherPriority priority)
 {
-    private readonly DispatcherTaskAwaiter _awaiter;
-    private readonly Action<CancellationToken> _action;
-    private protected readonly SemaphoreSlim _semaphore = new(1, 1);
+    public DispatcherPriority Priority { get; } = priority;
 
-    public void Dispose()
+    /// <summary>
+    /// 在 UI 线程上执行任务。同一任务至多执行一次，重复调用将被忽略。
+    /// </summary>
+    public abstract void Invoke();
+}
+
+/// <summary>
+/// 基于 <see cref="TaskCompletionSource{TResult}"/> 实现的调度任务。
+/// </summary>
+internal sealed class DispatcherTask<TResult> : DispatcherTask, IDispatcherTask<TResult>
+{
+    private const int StateWaiting = 0;
+    private const int StateRunning = 1;
+    private const int StateDone = 2;
+
+    private readonly Dispatcher _dispatcher;
+    private readonly Func<CancellationToken, TResult> _action;
+    private readonly bool _propagateUnhandledException;
+    private readonly TaskCompletionSource<TResult> _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Awaiter _awaiter;
+    private readonly CancellationTokenRegistration _registration;
+    private int _state;
+
+    public DispatcherTask(
+        Dispatcher dispatcher,
+        DispatcherPriority priority,
+        Func<CancellationToken, TResult> action,
+        CancellationToken cancellationToken,
+        bool propagateUnhandledException = false)
+        : base(priority)
     {
-        _semaphore.Dispose();
-        GC.SuppressFinalize(this);
-    }
-    private protected DispatcherTaskStatus _status = DispatcherTaskStatus.WaitingToRun;
-    private protected Exception? _exception;
-
-    private event Action? Completed;
-
-    public DispatcherTask(DispatcherPriority priority, Action<CancellationToken> action, CancellationToken cancellationToken)
-    {
-        Priority = priority;
+        _dispatcher = dispatcher;
         _action = action;
+        _propagateUnhandledException = propagateUnhandledException;
         CancellationToken = cancellationToken;
         _awaiter = new(this);
-        CancellationToken.Register(() =>
-        {
-            if (_status is not DispatcherTaskStatus.Completed and not DispatcherTaskStatus.Faulted)
-            {
-                _status = DispatcherTaskStatus.Canceled;
-            }
-        });
-    }
 
-    public DispatcherPriority Priority { get; }
+        if (cancellationToken.CanBeCanceled)
+            _registration = cancellationToken.Register(static s => ((DispatcherTask<TResult>)s!).OnCanceled(), this);
+    }
 
     public CancellationToken CancellationToken { get; }
 
-    public virtual void Invoke()
+    public DispatcherTaskStatus Status => _tcs.Task.Status switch
     {
-        if (_status is not DispatcherTaskStatus.WaitingToRun)
-        {
-            return;
-        }
+        TaskStatus.RanToCompletion => DispatcherTaskStatus.Completed,
+        TaskStatus.Faulted => DispatcherTaskStatus.Faulted,
+        TaskStatus.Canceled => DispatcherTaskStatus.Canceled,
+        TaskStatus.Created or TaskStatus.WaitingForActivation or TaskStatus.WaitingToRun or TaskStatus.Running or TaskStatus.WaitingForChildrenToComplete => Volatile.Read(ref _state) is StateRunning ? DispatcherTaskStatus.Running : DispatcherTaskStatus.WaitingToRun,
+        _ => DispatcherTaskStatus.WaitingToRun,
+    };
 
-        _semaphore.Wait(CancellationToken);
-        try
-        {
-            _status = DispatcherTaskStatus.Running;
-            _action(CancellationToken);
-            _status = DispatcherTaskStatus.Completed;
-        }
-        catch (Exception ex)
-        {
-            _exception = ex;
-            _status = DispatcherTaskStatus.Faulted;
-        }
-        finally
-        {
-            _semaphore.Release();
-        }
+    public Task<TResult> AsTask() => _tcs.Task;
 
-        OnCompleted();
-    }
+    Task IDispatcherTask.AsTask() => _tcs.Task;
 
-    private protected void OnCompleted() => Completed?.Invoke();
+    public IDispatcherTaskAwaiter<TResult> GetAwaiter() => _awaiter;
 
-    public IDispatcherTaskAwaiter GetAwaiter() => _awaiter;
-
-    public class DispatcherTaskAwaiter(DispatcherTask task) : IDispatcherTaskAwaiter
+    private void OnCanceled()
     {
-        public bool IsCompleted => task._status is DispatcherTaskStatus.Completed or DispatcherTaskStatus.Faulted or DispatcherTaskStatus.Canceled;
-
-        public void GetResult()
-        {
-            if (task._status is DispatcherTaskStatus.WaitingToRun)
-            {
-                task.Invoke();
-            }
-
-            task._semaphore.Wait(task.CancellationToken);
-
-            if (task._status is DispatcherTaskStatus.Canceled)
-            {
-                task.CancellationToken.ThrowIfCancellationRequested();
-            }
-
-            if (task is { _status: DispatcherTaskStatus.Faulted, _exception: { } ex })
-            {
-                throw ex;
-            }
-
-            if (task is { _status: DispatcherTaskStatus.Completed })
-            {
-                return;
-            }
-
-            throw new InvalidOperationException("Invalid task state");
-        }
-
-        public void OnCompleted(Action continuation) => UnsafeOnCompleted(continuation);
-
-        public void UnsafeOnCompleted(Action continuation)
-        {
-            if (IsCompleted)
-            {
-                continuation();
-            }
-            else
-            {
-                task.Completed += continuation;
-            }
-        }
-    }
-}
-
-internal sealed class DispatcherTask<TResult> : DispatcherTask, IDispatcherTask<TResult>
-{
-    private readonly DispatcherTaskAwaiter _awaiter;
-    private readonly Func<CancellationToken, TResult> _action;
-    private TResult? _result;
-
-    public DispatcherTask(DispatcherPriority priority, Func<CancellationToken, TResult> action, CancellationToken cancellationToken)
-        : base(priority, ct => action(ct), cancellationToken)
-    {
-        _action = action;
-        _awaiter = new(this);
+        if (Interlocked.CompareExchange(ref _state, StateDone, StateWaiting) is StateWaiting)
+            _tcs.TrySetCanceled(CancellationToken);
     }
 
     public override void Invoke()
     {
-        if (_status is not DispatcherTaskStatus.WaitingToRun)
-        {
+        if (Interlocked.CompareExchange(ref _state, StateRunning, StateWaiting) is not StateWaiting)
             return;
-        }
 
-        _semaphore.Wait(CancellationToken);
+        _registration.Dispose();
         try
         {
-            _status = DispatcherTaskStatus.Running;
-            _result = _action(CancellationToken);
-            _status = DispatcherTaskStatus.Completed;
+            CancellationToken.ThrowIfCancellationRequested();
+            var result = _action(CancellationToken);
+            Volatile.Write(ref _state, StateDone);
+            _tcs.TrySetResult(result);
+        }
+        catch (OperationCanceledException ex) when (ex.CancellationToken == CancellationToken && CancellationToken.IsCancellationRequested)
+        {
+            Volatile.Write(ref _state, StateDone);
+            _tcs.TrySetCanceled(CancellationToken);
         }
         catch (Exception ex)
         {
-            _exception = ex;
-            _status = DispatcherTaskStatus.Faulted;
+            Volatile.Write(ref _state, StateDone);
+            _tcs.TrySetException(ex);
+            if (_propagateUnhandledException && !_dispatcher.RaiseUnhandledException(ex))
+                ExceptionDispatchInfo.Throw(ex);
         }
-        finally
-        {
-            _semaphore.Release();
-        }
-
-        OnCompleted();
     }
 
-    public new IDispatcherTaskAwaiter<TResult> GetAwaiter() => _awaiter;
-
-    public new sealed class DispatcherTaskAwaiter(DispatcherTask<TResult> task) : DispatcherTask.DispatcherTaskAwaiter(task), IDispatcherTaskAwaiter<TResult>
+    private sealed class Awaiter(DispatcherTask<TResult> task) : IDispatcherTaskAwaiter<TResult>
     {
-        public new TResult GetResult()
+        public bool IsCompleted => task._tcs.Task.IsCompleted;
+
+        public TResult GetResult()
         {
-            if (task._status is DispatcherTaskStatus.WaitingToRun)
-            {
+            // 在 UI 线程上同步等待尚未执行的任务时直接内联执行，避免 UI 线程自锁。
+            if (!task._tcs.Task.IsCompleted && task._dispatcher.CheckAccess())
                 task.Invoke();
-            }
 
-            task._semaphore.Wait(task.CancellationToken);
-
-            if (task._status is DispatcherTaskStatus.Canceled)
-            {
-                task.CancellationToken.ThrowIfCancellationRequested();
-            }
-
-            if (task is { _status: DispatcherTaskStatus.Faulted, _exception: { } ex })
-            {
-                throw ex;
-            }
-
-            if (task is { _status: DispatcherTaskStatus.Completed, _result: { } result })
-            {
-                return result;
-            }
-
-            throw new InvalidOperationException("Invalid task state");
+            return task._tcs.Task.GetAwaiter().GetResult();
         }
+
+        public void OnCompleted(Action continuation) => task._tcs.Task.GetAwaiter().OnCompleted(continuation);
+
+        public void UnsafeOnCompleted(Action continuation) => task._tcs.Task.GetAwaiter().UnsafeOnCompleted(continuation);
     }
 }

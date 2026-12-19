@@ -100,10 +100,8 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
     public event EventHandler? RightClicked;
 
     /// <inheritdoc />
-    public void SetIcon(byte[] rgbaData, int width, int height)
+    public void SetIcon(ReadOnlySpan<byte> rgbaData, int width, int height)
     {
-        ArgumentNullException.ThrowIfNull(rgbaData);
-
         var newIcon = Win32Window.CreateIconOrCursor(rgbaData, width, height, true, 0, 0);
         if (newIcon.IsNull)
             return;

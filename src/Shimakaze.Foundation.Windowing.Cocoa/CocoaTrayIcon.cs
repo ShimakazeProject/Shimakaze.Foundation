@@ -79,7 +79,7 @@ internal sealed unsafe class CocoaTrayIcon : ITrayIcon
     public event EventHandler? RightClicked;
 
     /// <inheritdoc />
-    public void SetIcon(byte[] rgbaData, int width, int height)
+    public void SetIcon(ReadOnlySpan<byte> rgbaData, int width, int height)
     {
         if (_button is 0)
             return;

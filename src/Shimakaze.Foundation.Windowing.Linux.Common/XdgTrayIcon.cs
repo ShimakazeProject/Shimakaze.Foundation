@@ -76,10 +76,8 @@ public sealed unsafe partial class XdgTrayIcon : ITrayIcon
     public event EventHandler? RightClicked;
 
     /// <inheritdoc />
-    public void SetIcon(byte[] rgbaData, int width, int height)
+    public void SetIcon(ReadOnlySpan<byte> rgbaData, int width, int height)
     {
-        ArgumentNullException.ThrowIfNull(rgbaData);
-
         int pixelCount = width * height;
         if (rgbaData.Length < pixelCount * 4)
             throw new ArgumentException("RGBA 数据长度不足。", nameof(rgbaData));

@@ -1,9 +1,10 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 
 using Shimakaze.Foundation.Windowing.Input;
-
 using Shimakaze.Foundation.Windowing.Threading;
 
 namespace Shimakaze.Foundation.Windowing;
@@ -15,6 +16,9 @@ public abstract class Application : IDisposable
 {
     private static Application? s_current;
 
+    private readonly ConcurrentDictionary<int, GlobalHotkey> _hotkeys = new();
+    private int _nextHotkeyId;
+
     /// <summary>
     /// 获取当前应用程序域中唯一的 <see cref="Application"/> 实例。
     /// </summary>
@@ -24,19 +28,18 @@ public abstract class Application : IDisposable
     /// <summary>
     /// 获取与当前应用程序关联的 UI 线程调度器。
     /// </summary>
-    public Dispatcher Dispatcher { get; } = new();
+    public Dispatcher Dispatcher { get; }
+
+    /// <summary>
+    /// 获取当前平台应用程序支持的功能集合。
+    /// </summary>
+    public virtual ApplicationCapabilities Capabilities => ApplicationCapabilities.None;
 
     /// <summary>
     /// 获取或设置应用程序的主窗口。
     /// </summary>
-    /// <summary>
-    /// 获取当前应用程序的主窗口。
-    /// </summary>
     public virtual Window? MainWindow { get; set; }
 
-    /// <summary>
-    /// 获取系统剪贴板实例。
-    /// </summary>
     /// <summary>
     /// 获取系统剪贴板实例。
     /// </summary>
@@ -64,6 +67,11 @@ public abstract class Application : IDisposable
     /// 获取当前系统的颜色主题。
     /// </summary>
     public virtual SystemTheme SystemTheme => SystemTheme.Unknown;
+
+    /// <summary>
+    /// 获取调度器队列中是否还有待执行的任务。
+    /// </summary>
+    protected bool HasPendingDispatcherTasks => Dispatcher.HasPendingTasks;
 
     /// <summary>
     /// 当系统颜色主题发生变更时发生。
@@ -95,30 +103,52 @@ public abstract class Application : IDisposable
     /// <summary>
     /// 注册一个系统级全局热键。
     /// </summary>
-    /// <param name="id">
-    /// 热键的唯一标识符。
-    /// </param>
-    /// <param name="key">
-    /// 主按键。
-    /// </param>
-    /// <param name="modifiers">
-    /// 修饰键组合。
-    /// </param>
-    /// <returns>
-    /// 如果注册成功则返回 <see langword="true"/>；否则返回 <see langword="false"/>。
-    /// </returns>
-    public virtual bool RegisterHotkey(int id, Key key, KeyModifiers modifiers) => false;
+    /// <param name="key">主按键。</param>
+    /// <param name="modifiers">修饰键组合。</param>
+    /// <returns>注册成功时返回 <see cref="GlobalHotkey"/> 实例；失败或平台不支持时返回 <see langword="null"/>。</returns>
+    public GlobalHotkey? RegisterHotkey(Key key, KeyModifiers modifiers)
+    {
+        int id = Interlocked.Increment(ref _nextHotkeyId);
+        if (!RegisterHotkeyCore(id, key, modifiers))
+            return null;
+
+        GlobalHotkey hotkey = new(id, key, modifiers, UnregisterHotkeyInternal);
+        _hotkeys[id] = hotkey;
+        return hotkey;
+    }
 
     /// <summary>
-    /// 注销已注册的系统级全局热键。
+    /// 在平台后端注册全局热键。
     /// </summary>
-    /// <param name="id">
-    /// 热键的唯一标识符。
-    /// </param>
-    /// <returns>
-    /// 如果注销成功则返回 <see langword="true"/>；否则返回 <see langword="false"/>。
-    /// </returns>
-    public virtual bool UnregisterHotkey(int id) => false;
+    /// <param name="id">框架分配的热键唯一标识符。</param>
+    /// <param name="key">主按键。</param>
+    /// <param name="modifiers">修饰键组合。</param>
+    /// <returns>如果注册成功则返回 <see langword="true"/>；否则返回 <see langword="false"/>。</returns>
+    protected virtual bool RegisterHotkeyCore(int id, Key key, KeyModifiers modifiers) => false;
+
+    /// <summary>
+    /// 在平台后端注销全局热键。
+    /// </summary>
+    /// <param name="id">框架分配的热键唯一标识符。</param>
+    protected virtual void UnregisterHotkeyCore(int id)
+    {
+    }
+
+    /// <summary>
+    /// 由平台后端在收到已注册热键时调用。
+    /// </summary>
+    /// <param name="id">热键唯一标识符。</param>
+    protected void RaiseHotkey(int id)
+    {
+        if (_hotkeys.TryGetValue(id, out var hotkey))
+            OnHotkeyPressed(new(hotkey));
+    }
+
+    private void UnregisterHotkeyInternal(int id)
+    {
+        if (_hotkeys.TryRemove(id, out _))
+            UnregisterHotkeyCore(id);
+    }
 
     /// <summary>
     /// 引发 <see cref="HotkeyPressed"/> 事件。
@@ -136,14 +166,11 @@ public abstract class Application : IDisposable
     protected Application()
     {
         if (Interlocked.CompareExchange(ref s_current, this, null) is not null)
-        {
             throw new InvalidOperationException("Application 是全局单例，不能创建多个实例。");
-        }
+
+        Dispatcher = new(WakeUpMainLoop);
     }
 
-    /// <summary>
-    /// 启动应用程序主循环并开始处理消息与窗口事件。
-    /// </summary>
     /// <summary>
     /// 根据当前运行环境自动创建匹配的 <see cref="Application"/> 实例。
     /// </summary>
@@ -158,17 +185,76 @@ public abstract class Application : IDisposable
     /// <returns>
     /// 新创建的 <see cref="Window"/> 实例。
     /// </returns>
-    public abstract Window CreateWindow();
+    public Window CreateWindow()
+    {
+        Dispatcher.VerifyAccess();
+        return CreateWindowCore();
+    }
+
+    /// <summary>
+    /// 在平台后端创建新的窗口实例。
+    /// </summary>
+    protected abstract Window CreateWindowCore();
 
     /// <summary>
     /// 运行应用程序主消息循环。
     /// </summary>
-    public abstract void Run();
+    public void Run()
+    {
+        Dispatcher.VerifyAccess();
+        RunCore();
+    }
+
+    /// <summary>
+    /// 在平台后端运行主消息循环。
+    /// </summary>
+    protected abstract void RunCore();
 
     /// <summary>
     /// 请求关闭应用程序并退出主循环。
     /// </summary>
-    public abstract void Shutdown();
+    public void Shutdown()
+    {
+        if (Dispatcher.CheckAccess())
+            ShutdownCore();
+        else
+            _ = Dispatcher.InvokeAsync(DispatcherPriority.High, ShutdownCore);
+    }
+
+    /// <summary>
+    /// 在平台后端执行关闭逻辑（总是在 UI 线程上调用）。
+    /// </summary>
+    protected abstract void ShutdownCore();
+
+    /// <summary>
+    /// 唤醒正在阻塞的主消息循环。可能从任意线程调用。
+    /// </summary>
+    protected abstract void WakeUpMainLoop();
+
+    /// <summary>
+    /// 在 UI 线程上按优先级处理调度器队列中的任务，直到队列为空或超出时间预算。
+    /// </summary>
+    /// <param name="budget">单次处理允许的最大时间预算。</param>
+    /// <returns>如果执行了至少一个任务则返回 <see langword="true"/>；否则返回 <see langword="false"/>。</returns>
+    protected bool ProcessDispatcherQueue(TimeSpan budget)
+    {
+        Dispatcher.VerifyAccess();
+        Dispatcher.ResetWakeUp();
+
+        bool executedAny = false;
+        long startTimestamp = Stopwatch.GetTimestamp();
+
+        while (Dispatcher.TryDequeue(out var task))
+        {
+            task.Invoke();
+            executedAny = true;
+
+            if (budget > TimeSpan.Zero && Stopwatch.GetElapsedTime(startTimestamp) >= budget)
+                break;
+        }
+
+        return executedAny;
+    }
 
     /// <summary>
     /// 释放应用程序占用的资源。
@@ -178,6 +264,9 @@ public abstract class Application : IDisposable
     {
         if (disposing)
         {
+            foreach (int id in _hotkeys.Keys)
+                UnregisterHotkeyInternal(id);
+
             Interlocked.CompareExchange(ref s_current, null, this);
         }
     }

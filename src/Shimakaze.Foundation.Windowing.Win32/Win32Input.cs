@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Frozen;
+using System.Collections.Generic;
 using System.Runtime.Versioning;
 
 using Shimakaze.Foundation.Windowing.Input;
@@ -9,6 +12,38 @@ namespace Shimakaze.Foundation.Windowing.Win32;
 [SupportedOSPlatform("windows5.1.2600")]
 internal static class Win32Input
 {
+    private const nint ExtendedKeyFlag = 1 << 24;
+
+    /// <summary>
+    /// 由 <see cref="MapKey"/> 反向生成的 <see cref="Key"/> → 虚拟键码映射表，保证正反映射只维护一份。
+    /// 按虚拟键码升序生成并保留首个匹配，因此左右键会优先映射到通用虚拟键（如 VK_CONTROL）。
+    /// </summary>
+    private static readonly FrozenDictionary<Key, uint> KeyToVirtualKey = BuildReverseMap();
+
+    private static FrozenDictionary<Key, uint> BuildReverseMap()
+    {
+        Dictionary<Key, uint> map = [];
+        for (uint vk = 1; vk < 0xFF; vk++)
+        {
+            foreach (nint lParam in (ReadOnlySpan<nint>)[0, ExtendedKeyFlag])
+            {
+                var key = MapKey(vk, lParam);
+                if (key is not Key.None)
+                    map.TryAdd(key, vk);
+            }
+        }
+
+        return map.ToFrozenDictionary();
+    }
+
+    /// <summary>
+    /// 将 <see cref="Key"/> 映射为 Win32 虚拟键码。
+    /// </summary>
+    /// <param name="key">要映射的按键。</param>
+    /// <returns>对应的虚拟键码；无法映射时返回 0。</returns>
+    public static uint ToVirtualKey(Key key)
+        => KeyToVirtualKey.TryGetValue(key, out uint vk) ? vk : 0;
+
     public static KeyModifiers GetModifiers()
     {
         var modifiers = KeyModifiers.None;
@@ -25,7 +60,7 @@ internal static class Win32Input
 
     public static Key MapKey(nuint virtualKey, nint lParam)
     {
-        bool isExtended = (lParam & (1 << 24)) is not 0;
+        bool isExtended = (lParam & ExtendedKeyFlag) is not 0;
         return virtualKey switch
         {
             >= 0x41 and <= 0x5A => Key.A + (byte)(virtualKey - 0x41), // 'A'..'Z'

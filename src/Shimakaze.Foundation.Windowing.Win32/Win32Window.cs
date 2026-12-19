@@ -1,7 +1,6 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Drawing;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -34,8 +33,8 @@ public sealed unsafe partial class Win32Window : Window
     private bool _isBorderless;
     private bool _isTopMost;
     private double _opacity = 1.0;
-    private Size _minSize;
-    private Size _maxSize;
+    private LogicalSize _minSize;
+    private LogicalSize _maxSize;
     private bool _isFullscreen;
     private bool _isMouseInside;
 
@@ -194,14 +193,14 @@ public sealed unsafe partial class Win32Window : Window
     }
 
     /// <inheritdoc />
-    public override Size MinSize
+    public override LogicalSize MinSize
     {
         get => _minSize;
         set => _minSize = value;
     }
 
     /// <inheritdoc />
-    public override Size MaxSize
+    public override LogicalSize MaxSize
     {
         get => _maxSize;
         set => _maxSize = value;
@@ -293,22 +292,38 @@ public sealed unsafe partial class Win32Window : Window
     }
 
     /// <inheritdoc />
-    public override Point Location
+    public override WindowCapabilities Capabilities =>
+        WindowCapabilities.Location
+        | WindowCapabilities.Opacity
+        | WindowCapabilities.TopMost
+        | WindowCapabilities.Borderless
+        | WindowCapabilities.Fullscreen
+        | WindowCapabilities.MinMaxSize
+        | WindowCapabilities.Icon
+        | WindowCapabilities.CustomCursor
+        | WindowCapabilities.MouseCapture
+        | WindowCapabilities.Ime
+        | WindowCapabilities.FileDrop;
+
+    /// <inheritdoc />
+    public override LogicalPoint Location
     {
         get
         {
             EnsureNotDestroyed();
             PInvoke.GetWindowRect(_hwnd, out var rect);
-            return new(rect.left, rect.top);
+            double invScale = 1.0 / ScaleFactor;
+            return new(rect.left * invScale, rect.top * invScale);
         }
         set
         {
             EnsureNotDestroyed();
+            float scale = ScaleFactor;
             PInvoke.SetWindowPos(
                 _hwnd,
                 HWND.Null,
-                value.X,
-                value.Y,
+                (int)Math.Round(value.X * scale),
+                (int)Math.Round(value.Y * scale),
                 0,
                 0,
                 SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
@@ -316,25 +331,38 @@ public sealed unsafe partial class Win32Window : Window
     }
 
     /// <inheritdoc />
-    public override Size Size
+    public override LogicalSize Size
+    {
+        get
+        {
+            EnsureNotDestroyed();
+            PInvoke.GetWindowRect(_hwnd, out var rect);
+            double invScale = 1.0 / ScaleFactor;
+            return new((rect.right - rect.left) * invScale, (rect.bottom - rect.top) * invScale);
+        }
+        set
+        {
+            EnsureNotDestroyed();
+            float scale = ScaleFactor;
+            PInvoke.SetWindowPos(
+                _hwnd,
+                HWND.Null,
+                0,
+                0,
+                (int)Math.Round(value.Width * scale),
+                (int)Math.Round(value.Height * scale),
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+        }
+    }
+
+    /// <inheritdoc />
+    public override PixelSize ClientPixelSize
     {
         get
         {
             EnsureNotDestroyed();
             PInvoke.GetWindowRect(_hwnd, out var rect);
             return new(rect.right - rect.left, rect.bottom - rect.top);
-        }
-        set
-        {
-            EnsureNotDestroyed();
-            PInvoke.SetWindowPos(
-                _hwnd,
-                HWND.Null,
-                0,
-                0,
-                value.Width,
-                value.Height,
-                SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
         }
     }
 
@@ -505,13 +533,11 @@ public sealed unsafe partial class Win32Window : Window
     }
 
     /// <inheritdoc />
-    public override void SetImePosition(Point position) => _tsfManager?.SetImePosition(position);
+    public override void SetImePosition(LogicalPoint position) => _tsfManager?.SetImePosition(position);
 
     /// <inheritdoc />
-    public override void SetIcon(byte[] rgbaData, int width, int height)
+    public override void SetIcon(ReadOnlySpan<byte> rgbaData, int width, int height)
     {
-        ArgumentNullException.ThrowIfNull(rgbaData);
-
         var newIcon = CreateIconOrCursor(rgbaData, width, height, true, 0, 0);
         if (newIcon.IsNull)
             return;
@@ -527,10 +553,8 @@ public sealed unsafe partial class Win32Window : Window
     }
 
     /// <inheritdoc />
-    public override void SetCustomCursor(byte[] rgbaData, int width, int height, int hotX = 0, int hotY = 0)
+    public override void SetCustomCursor(ReadOnlySpan<byte> rgbaData, int width, int height, int hotX = 0, int hotY = 0)
     {
-        ArgumentNullException.ThrowIfNull(rgbaData);
-
         var handle = CreateIconOrCursor(rgbaData, width, height, false, hotX, hotY);
         if (handle.IsNull)
             return;
@@ -569,7 +593,7 @@ public sealed unsafe partial class Win32Window : Window
     /// <returns>
     /// 创建的 <see cref="HICON"/> 句柄；失败时返回 <see cref="HICON.Null"/>。
     /// </returns>
-    internal static HICON CreateIconOrCursor(byte[] rgbaData, int width, int height, bool isIcon, int hotX, int hotY)
+    internal static HICON CreateIconOrCursor(ReadOnlySpan<byte> rgbaData, int width, int height, bool isIcon, int hotX, int hotY)
     {
         if (width <= 0 || height <= 0 || rgbaData.Length < width * height * 4)
             return HICON.Null;
@@ -647,9 +671,12 @@ public sealed unsafe partial class Win32Window : Window
         HDROP hDrop = new((void*)wParam.Value);
         try
         {
-            Point location = default;
+            LogicalPoint location = default;
             if (PInvoke.DragQueryPoint(hDrop, out var pt))
-                location = new(pt.X, pt.Y);
+            {
+                double invScale = 1.0 / ScaleFactor;
+                location = new(pt.X * invScale, pt.Y * invScale);
+            }
 
             uint count = PInvoke.DragQueryFile(hDrop, 0xFFFFFFFFu, default, 0);
             string[] files = new string[count];
@@ -700,14 +727,15 @@ public sealed unsafe partial class Win32Window : Window
                 if (lParam.Value is not 0)
                 {
                     var minMaxInfo = (MINMAXINFO*)lParam.Value;
+                    float scale = ScaleFactor;
                     if (_minSize.Width > 0)
-                        minMaxInfo->ptMinTrackSize.X = _minSize.Width;
+                        minMaxInfo->ptMinTrackSize.X = (int)Math.Round(_minSize.Width * scale);
                     if (_minSize.Height > 0)
-                        minMaxInfo->ptMinTrackSize.Y = _minSize.Height;
+                        minMaxInfo->ptMinTrackSize.Y = (int)Math.Round(_minSize.Height * scale);
                     if (_maxSize.Width > 0)
-                        minMaxInfo->ptMaxTrackSize.X = _maxSize.Width;
+                        minMaxInfo->ptMaxTrackSize.X = (int)Math.Round(_maxSize.Width * scale);
                     if (_maxSize.Height > 0)
-                        minMaxInfo->ptMaxTrackSize.Y = _maxSize.Height;
+                        minMaxInfo->ptMaxTrackSize.Y = (int)Math.Round(_maxSize.Height * scale);
                 }
                 return default;
 
@@ -729,7 +757,7 @@ public sealed unsafe partial class Win32Window : Window
 
             case PInvoke.WM_DPICHANGED:
                 uint newDpi = (uint)(wParam.Value & 0xFFFF);
-                OnDpiChanged(new(newDpi / 96.0f));
+                OnDpiChanged(new(newDpi / 96.0f, ClientPixelSize));
                 return default;
 
             case PInvoke.WM_SETCURSOR:
@@ -742,11 +770,7 @@ public sealed unsafe partial class Win32Window : Window
 
             case PInvoke.WM_SETTINGCHANGE:
                 if (lParam.Value is not 0 && Marshal.PtrToStringUni(lParam.Value) == "ImmersiveColorSet")
-                {
                     ApplySystemTheme();
-                    if (Application.Current is Win32Application app)
-                        app.NotifyThemeChanged();
-                }
                 return default;
 
             case PInvoke.WM_DROPFILES:
@@ -890,7 +914,8 @@ public sealed unsafe partial class Win32Window : Window
             {
                 PInvoke.GetCursorPos(out var pt);
                 PInvoke.ScreenToClient(_hwnd, ref pt);
-                Point pos = new(pt.X, pt.Y);
+                double invScale = 1.0 / ScaleFactor;
+                LogicalPoint pos = new(pt.X * invScale, pt.Y * invScale);
                 var mouse = raw->data.mouse;
 
                 if (mouse.lLastX is not 0 || mouse.lLastY is not 0)
@@ -922,6 +947,9 @@ public sealed unsafe partial class Win32Window : Window
         }
     }
 
-    private static Point GetMousePosition(LPARAM lParam)
-        => new((short)(lParam.Value & 0xFFFF), (short)((lParam.Value >> 16) & 0xFFFF));
+    private LogicalPoint GetMousePosition(LPARAM lParam)
+    {
+        double invScale = 1.0 / ScaleFactor;
+        return new((short)(lParam.Value & 0xFFFF) * invScale, (short)((lParam.Value >> 16) & 0xFFFF) * invScale);
+    }
 }

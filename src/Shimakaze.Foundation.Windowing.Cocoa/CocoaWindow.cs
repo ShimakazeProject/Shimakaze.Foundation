@@ -1,5 +1,4 @@
 using System;
-using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -11,11 +10,11 @@ namespace Shimakaze.Foundation.Windowing.Cocoa;
 /// 表示基于 macOS Cocoa (NSWindow) 的 <see cref="Window"/> 实现。
 /// </summary>
 [SupportedOSPlatform("macos")]
-public sealed unsafe partial class CocoaWindow : Window
+public sealed partial class CocoaWindow : Window
 {
     private nint _handle;
-    private Size _minSize;
-    private Size _maxSize;
+    private LogicalSize _minSize;
+    private LogicalSize _maxSize;
 
     /// <summary>
     /// 初始化 <see cref="CocoaWindow"/> 类的新实例并创建底层 <c>NSWindow</c>。
@@ -48,7 +47,7 @@ public sealed unsafe partial class CocoaWindow : Window
     }
 
     /// <inheritdoc />
-    public override void SetIcon(byte[] rgbaData, int width, int height)
+    public override void SetIcon(ReadOnlySpan<byte> rgbaData, int width, int height)
     {
         EnsureNotDestroyed();
         nint image = CreateNSImageFromRgba(rgbaData, width, height);
@@ -60,7 +59,7 @@ public sealed unsafe partial class CocoaWindow : Window
     }
 
     /// <inheritdoc />
-    public override void SetCustomCursor(byte[] rgbaData, int width, int height, int hotX = 0, int hotY = 0)
+    public override void SetCustomCursor(ReadOnlySpan<byte> rgbaData, int width, int height, int hotX = 0, int hotY = 0)
     {
         EnsureNotDestroyed();
         nint image = CreateNSImageFromRgba(rgbaData, width, height);
@@ -77,19 +76,18 @@ public sealed unsafe partial class CocoaWindow : Window
             ObjC.Call(cursor, "set");
     }
 
-    internal static nint CreateNSImageFromRgba(byte[] rgbaData, int width, int height)
+    internal static unsafe nint CreateNSImageFromRgba(ReadOnlySpan<byte> rgbaData, int width, int height)
     {
-        if (rgbaData is not { Length: > 0 }
+        if (rgbaData.IsEmpty
             || width <= 0
             || height <= 0)
         {
             return 0;
         }
 
-        var handle = GCHandle.Alloc(rgbaData, GCHandleType.Pinned);
-        try
+        fixed (byte* pData = rgbaData)
         {
-            nint dataPtr = handle.AddrOfPinnedObject();
+            nint dataPtr = (nint)pData;
             nint colorSpace = NSStringMarshaller.ConvertToUnmanaged("NSCalibratedRGBColorSpace");
             nint rep = ObjC.CallBitmapRep(
                 ObjC.Call(AppKit.GetClass("NSBitmapImageRep"), "alloc"),
@@ -118,13 +116,9 @@ public sealed unsafe partial class CocoaWindow : Window
 
             return image;
         }
-        finally
-        {
-            handle.Free();
-        }
     }
 
-    private Point _imePosition;
+    private LogicalPoint _imePosition;
     private bool _isImeEnabled = true;
     private bool _hasMarkedText;
     private string _markedText = string.Empty;
@@ -146,7 +140,7 @@ public sealed unsafe partial class CocoaWindow : Window
     }
 
     /// <inheritdoc />
-    public override void SetImePosition(Point position) => _imePosition = position;
+    public override void SetImePosition(LogicalPoint position) => _imePosition = position;
 
     /// <inheritdoc />
     public override nint Handle => _handle;
@@ -202,7 +196,7 @@ public sealed unsafe partial class CocoaWindow : Window
     }
 
     /// <inheritdoc />
-    public override Size MinSize
+    public override LogicalSize MinSize
     {
         get => _minSize;
         set
@@ -214,7 +208,7 @@ public sealed unsafe partial class CocoaWindow : Window
     }
 
     /// <inheritdoc />
-    public override Size MaxSize
+    public override LogicalSize MaxSize
     {
         get => _maxSize;
         set
@@ -260,13 +254,13 @@ public sealed unsafe partial class CocoaWindow : Window
     }
 
     /// <inheritdoc />
-    public override Point Location
+    public override LogicalPoint Location
     {
         get
         {
             EnsureNotDestroyed();
             var frame = Marshal.PtrToStructure<CGRect>(ObjC.Call(_handle, "frame"));
-            return new((int)frame.Origin.X, (int)frame.Origin.Y);
+            return new(frame.Origin.X, frame.Origin.Y);
         }
         set
         {
@@ -276,13 +270,13 @@ public sealed unsafe partial class CocoaWindow : Window
     }
 
     /// <inheritdoc />
-    public override Size Size
+    public override LogicalSize Size
     {
         get
         {
             EnsureNotDestroyed();
             var frame = Marshal.PtrToStructure<CGRect>(ObjC.Call(_handle, "frame"));
-            return new((int)frame.Size.Width, (int)frame.Size.Height);
+            return new(frame.Size.Width, frame.Size.Height);
         }
         set
         {

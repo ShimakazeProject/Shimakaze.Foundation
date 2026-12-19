@@ -31,5 +31,5 @@ public sealed class DispatcherSynchronizationContext(Dispatcher dispatcher) : Sy
     /// <param name="d">要调用的 <see cref="SendOrPostCallback"/> 委托。</param>
     /// <param name="state">传递给委托的状态对象。</param>
     public override void Post(SendOrPostCallback d, object? state)
-        => dispatcher.InvokeAsync(DispatcherPriority.Normal, () => d(state));
+        => dispatcher.Post(DispatcherPriority.Normal, () => d(state));
 }

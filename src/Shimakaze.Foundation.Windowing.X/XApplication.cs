@@ -1,14 +1,12 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
 
 using Shimakaze.Foundation.Windowing.Input;
 using Shimakaze.Foundation.Windowing.Linux.Common;
-using Shimakaze.Foundation.Windowing.Threading;
 using Shimakaze.Foundation.Windowing.X.Native;
 
 namespace Shimakaze.Foundation.Windowing.X;
@@ -81,23 +79,27 @@ public sealed class XApplication : Application
                 : throw new PlatformNotSupportedException());
 
     /// <inheritdoc />
-    public override Window CreateWindow() => new XWindow();
+    public override ApplicationCapabilities Capabilities =>
+        ApplicationCapabilities.Clipboard
+        | ApplicationCapabilities.FileDialog
+        | ApplicationCapabilities.MessageBox
+        | ApplicationCapabilities.TrayIcon
+        | ApplicationCapabilities.GlobalHotkey
+        | ApplicationCapabilities.SystemTheme
+        | ApplicationCapabilities.Monitors;
 
     /// <inheritdoc />
-    public override void Run()
+    protected override Window CreateWindowCore() => new XWindow();
+
+    /// <inheritdoc />
+    protected override void RunCore()
     {
+        var budget = TimeSpan.FromMilliseconds(8);
         while (!_cancellationTokenSource.IsCancellationRequested)
         {
-            bool worked = false;
+            bool worked = ProcessDispatcherQueue(budget);
 
-            if (Dispatcher.Dequeue(out var task))
-            {
-                worked = true;
-                if (!task.CancellationToken.IsCancellationRequested)
-                    task.Invoke();
-            }
-
-            if (Display is not 0 && X11.XPending(Display) > 0)
+            while (Display is not 0 && X11.XPending(Display) > 0)
             {
                 worked = true;
                 X11.XNextEvent(Display, out var xevent);
@@ -123,6 +125,11 @@ public sealed class XApplication : Application
             if (!worked)
                 Thread.Sleep(1);
         }
+    }
+
+    /// <inheritdoc />
+    protected override void WakeUpMainLoop()
+    {
     }
 
     /// <inheritdoc />
@@ -152,7 +159,7 @@ public sealed class XApplication : Application
                         }
                     }
 
-                    Rectangle bounds = new(info.X, info.Y, info.Width, info.Height);
+                    LogicalRect bounds = new(info.X, info.Y, info.Width, info.Height);
                     monitors.Add(new MonitorInfo
                     {
                         Handle = (nint)info.Name,
@@ -175,7 +182,7 @@ public sealed class XApplication : Application
         int screen = X11.XDefaultScreen(Display);
         int width = X11.XDisplayWidth(Display, screen);
         int height = X11.XDisplayHeight(Display, screen);
-        Rectangle screenBounds = new(0, 0, width, height);
+        LogicalRect screenBounds = new(0, 0, width, height);
         monitors.Add(new MonitorInfo
         {
             Handle = (nint)root,
@@ -188,7 +195,7 @@ public sealed class XApplication : Application
     }
 
     /// <inheritdoc />
-    public override bool RegisterHotkey(int id, Key key, KeyModifiers modifiers)
+    protected override bool RegisterHotkeyCore(int id, Key key, KeyModifiers modifiers)
     {
         if (Display is 0 || _hotkeys.ContainsKey(id))
             return false;
@@ -215,10 +222,10 @@ public sealed class XApplication : Application
     }
 
     /// <inheritdoc />
-    public override bool UnregisterHotkey(int id)
+    protected override void UnregisterHotkeyCore(int id)
     {
         if (Display is 0 || !_hotkeys.Remove(id, out var entry))
-            return false;
+            return;
 
         nuint root = X11.XDefaultRootWindow(Display);
         const uint lockMask = 1u << 1; // CapsLock
@@ -228,11 +235,10 @@ public sealed class XApplication : Application
         _ = X11.XUngrabKey(Display, entry.KeyCode, entry.Modifiers | mod2Mask, root);
         _ = X11.XUngrabKey(Display, entry.KeyCode, entry.Modifiers | lockMask | mod2Mask, root);
         _ = X11.XFlush(Display);
-        return true;
     }
 
     /// <inheritdoc />
-    public override void Shutdown()
+    protected override void ShutdownCore()
         => _cancellationTokenSource.Cancel();
 
     /// <inheritdoc />
@@ -267,7 +273,7 @@ public sealed class XApplication : Application
         {
             if (entry.KeyCode == (int)keyEvent.Keycode && entry.Modifiers == state)
             {
-                OnHotkeyPressed(new(id, entry.Key, entry.KeyModifiers));
+                RaiseHotkey(id);
                 break;
             }
         }

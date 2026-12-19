@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -9,7 +8,6 @@ using System.Threading;
 
 using Shimakaze.Foundation.Windowing.Input;
 using Shimakaze.Foundation.Windowing.Linux.Common;
-using Shimakaze.Foundation.Windowing.Threading;
 using Shimakaze.Foundation.Windowing.Wayland.Native;
 
 namespace Shimakaze.Foundation.Windowing.Wayland;
@@ -55,7 +53,7 @@ public sealed unsafe class WaylandApplication : Application
     private string? _pendingPreeditText;
     private int _pendingPreeditCursor;
     private string? _pendingCommitText;
-    private Point _pointerPosition;
+    private LogicalPoint _pointerPosition;
     private KeyModifiers _modifiers;
 
     /// <summary>
@@ -139,21 +137,24 @@ public sealed unsafe class WaylandApplication : Application
                 : throw new PlatformNotSupportedException());
 
     /// <inheritdoc />
-    public override Window CreateWindow() => new WaylandWindow();
+    public override ApplicationCapabilities Capabilities =>
+        ApplicationCapabilities.Clipboard
+        | ApplicationCapabilities.FileDialog
+        | ApplicationCapabilities.MessageBox
+        | ApplicationCapabilities.TrayIcon
+        | ApplicationCapabilities.SystemTheme
+        | ApplicationCapabilities.Monitors;
 
     /// <inheritdoc />
-    public override void Run()
+    protected override Window CreateWindowCore() => new WaylandWindow();
+
+    /// <inheritdoc />
+    protected override void RunCore()
     {
+        var budget = TimeSpan.FromMilliseconds(8);
         while (!_cancellationTokenSource.IsCancellationRequested)
         {
-            bool worked = false;
-
-            if (Dispatcher.Dequeue(out var task))
-            {
-                worked = true;
-                if (!task.CancellationToken.IsCancellationRequested)
-                    task.Invoke();
-            }
+            bool worked = ProcessDispatcherQueue(budget);
 
             if (Display is not 0 && WaylandClient.wl_display_dispatch_pending(Display) > 0)
                 worked = true;
@@ -167,7 +168,12 @@ public sealed unsafe class WaylandApplication : Application
     }
 
     /// <inheritdoc />
-    public override void Shutdown()
+    protected override void WakeUpMainLoop()
+    {
+    }
+
+    /// <inheritdoc />
+    protected override void ShutdownCore()
         => _cancellationTokenSource.Cancel();
 
     /// <inheritdoc />
@@ -252,10 +258,12 @@ public sealed unsafe class WaylandApplication : Application
     public override ITrayIcon? CreateTrayIcon() => new XdgTrayIcon();
 
     /// <inheritdoc />
-    public override bool RegisterHotkey(int id, Key key, KeyModifiers modifiers) => false;
+    protected override bool RegisterHotkeyCore(int id, Key key, KeyModifiers modifiers) => false;
 
     /// <inheritdoc />
-    public override bool UnregisterHotkey(int id) => false;
+    protected override void UnregisterHotkeyCore(int id)
+    {
+    }
 
     /// <inheritdoc />
     public override SystemTheme SystemTheme => XdgPortalTheme.GetCurrentTheme();
@@ -273,7 +281,7 @@ public sealed unsafe class WaylandApplication : Application
             if (!_outputs.TryGetValue(handle, out var state))
                 continue;
 
-            Rectangle bounds = new(state.X, state.Y, state.Width, state.Height);
+            LogicalRect bounds = new(state.X, state.Y, state.Width, state.Height);
             monitors.Add(new MonitorInfo
             {
                 Handle = handle,

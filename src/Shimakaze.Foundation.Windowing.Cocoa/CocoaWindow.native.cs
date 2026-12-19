@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -158,7 +157,7 @@ public sealed unsafe partial class CocoaWindow
         }
 
         var pt = ObjC.CallCGPoint(sender, "draggingLocation");
-        Point location = new((int)pt.X, (int)pt.Y);
+        LogicalPoint location = new(pt.X, pt.Y);
         window.OnFileDrop(new(files, location));
         return true;
     }

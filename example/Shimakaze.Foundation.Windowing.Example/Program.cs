@@ -117,10 +117,9 @@ if (trayIcon is not null)
 }
 
 // 全局热键 (Ctrl + Alt + H)
-const int hotkeyId = 1;
-bool hotkeyRegistered = app.RegisterHotkey(hotkeyId, Key.H, KeyModifiers.Control | KeyModifiers.Alt);
-Console.WriteLine($"全局热键注册: {hotkeyRegistered}");
-app.HotkeyPressed += (_, e) => Console.WriteLine($"HotkeyPressed: Id={e.Id}, Key={e.Key}, Modifiers={e.Modifiers}");
+var hotkey = app.RegisterHotkey(Key.H, KeyModifiers.Control | KeyModifiers.Alt);
+Console.WriteLine($"全局热键注册: {hotkey is not null}");
+app.HotkeyPressed += (_, e) => Console.WriteLine($"HotkeyPressed: Id={e.Hotkey.Id}, Key={e.Hotkey.Key}, Modifiers={e.Hotkey.Modifiers}");
 
 // DispatcherTimer 示例
 using DispatcherTimer timer = new(app.Dispatcher, DispatcherPriority.Normal)
@@ -149,7 +148,7 @@ window.Closing += (_, e) =>
 };
 window.Closed += (_, _) =>
 {
-    app.UnregisterHotkey(hotkeyId);
+    hotkey?.Dispose();
     app.Shutdown();
 };
 

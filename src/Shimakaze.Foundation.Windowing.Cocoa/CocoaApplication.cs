@@ -8,7 +8,6 @@ using System.Threading;
 
 using Shimakaze.Foundation.Windowing.Cocoa.Native;
 using Shimakaze.Foundation.Windowing.Input;
-using Shimakaze.Foundation.Windowing.Threading;
 
 namespace Shimakaze.Foundation.Windowing.Cocoa;
 
@@ -79,10 +78,20 @@ public sealed unsafe partial class CocoaApplication : Application
                 : throw new PlatformNotSupportedException());
 
     /// <inheritdoc />
-    public override Window CreateWindow() => new CocoaWindow();
+    public override ApplicationCapabilities Capabilities =>
+        ApplicationCapabilities.Clipboard
+        | ApplicationCapabilities.FileDialog
+        | ApplicationCapabilities.MessageBox
+        | ApplicationCapabilities.TrayIcon
+        | ApplicationCapabilities.GlobalHotkey
+        | ApplicationCapabilities.SystemTheme
+        | ApplicationCapabilities.Monitors;
 
     /// <inheritdoc />
-    public override void Run()
+    protected override Window CreateWindowCore() => new CocoaWindow();
+
+    /// <inheritdoc />
+    protected override void RunCore()
     {
         ObjC.Call(_handle, "activateIgnoringOtherApps:", true);
         ObjC.Call(_handle, "finishLaunching");
@@ -90,6 +99,7 @@ public sealed unsafe partial class CocoaApplication : Application
 
         nint nsDefaultRunLoopMode = NSStringMarshaller.ConvertToUnmanaged("kCFRunLoopDefaultMode");
         nint nsDateClass = ObjC.GetClass("NSDate");
+        var budget = TimeSpan.FromMilliseconds(8);
 
         while (_running)
         {
@@ -103,15 +113,18 @@ public sealed unsafe partial class CocoaApplication : Application
                 nsEvent = ObjC.CallNextEvent(_handle, "nextEventMatchingMask:untilDate:inMode:dequeue:", ulong.MaxValue, untilDate, nsDefaultRunLoopMode, true);
             }
 
-            while (Dispatcher.Dequeue(out var task))
-                task.Invoke();
-
-            Thread.Sleep(1);
+            if (!ProcessDispatcherQueue(budget))
+                Thread.Sleep(1);
         }
     }
 
     /// <inheritdoc />
-    public override void Shutdown()
+    protected override void WakeUpMainLoop()
+    {
+    }
+
+    /// <inheritdoc />
+    protected override void ShutdownCore()
     {
         _running = false;
         ObjC.Call(_handle, "terminate:", _handle);
@@ -121,7 +134,7 @@ public sealed unsafe partial class CocoaApplication : Application
     public override ITrayIcon? CreateTrayIcon() => new CocoaTrayIcon();
 
     /// <inheritdoc />
-    public override bool RegisterHotkey(int id, Key key, KeyModifiers modifiers)
+    protected override bool RegisterHotkeyCore(int id, Key key, KeyModifiers modifiers)
     {
         if (_hotkeys.ContainsKey(id))
             return false;
@@ -139,12 +152,10 @@ public sealed unsafe partial class CocoaApplication : Application
     }
 
     /// <inheritdoc />
-    public override bool UnregisterHotkey(int id)
+    protected override void UnregisterHotkeyCore(int id)
     {
-        if (!_hotkeys.TryRemove(id, out var entry))
-            return false;
-
-        return UnregisterEventHotKey(entry.HotKeyRef) is 0;
+        if (_hotkeys.TryRemove(id, out var entry))
+            _ = UnregisterEventHotKey(entry.HotKeyRef);
     }
 
     private void EnsureHotKeyHandler()
@@ -182,8 +193,8 @@ public sealed unsafe partial class CocoaApplication : Application
             0,
             out var hotKeyId);
 
-        if (status is 0 && app._hotkeys.TryGetValue((int)hotKeyId.Id, out var entry))
-            app.OnHotkeyPressed(new((int)hotKeyId.Id, entry.Key, entry.Modifiers));
+        if (status is 0 && app._hotkeys.ContainsKey((int)hotKeyId.Id))
+            app.RaiseHotkey((int)hotKeyId.Id);
 
         return 0;
     }

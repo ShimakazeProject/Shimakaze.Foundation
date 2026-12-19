@@ -1,15 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using System.Threading;
 
 using Microsoft.Win32;
 
 using Shimakaze.Foundation.Windowing.Input;
-using Shimakaze.Foundation.Windowing.Threading;
 
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -23,21 +20,33 @@ namespace Shimakaze.Foundation.Windowing.Win32;
 /// <summary>
 /// 表示基于 Win32 消息循环的 <see cref="Application"/> 实现。
 /// </summary>
-/// <remarks>
-/// 初始化 <see cref="Win32Application"/> 类的新实例。
-/// </remarks>
 [SupportedOSPlatform("windows5.1.2600")]
-public sealed class Win32Application : Application
+public sealed partial class Win32Application : Application
 {
-    private readonly CancellationTokenSource _cancellationTokenSource = new();
+    private const uint WmWakeUp = 0x8000 + 1; // WM_APP + 1
+    private const string HiddenWindowClassName = "Shimakaze.Foundation.Win32.HiddenMessageWindow";
+    private static readonly TimeSpan DispatcherBudget = TimeSpan.FromMilliseconds(8);
+
+    private static readonly WNDPROC HiddenWndProcDelegate = HiddenWndProc;
+
     private readonly Win32Clipboard _clipboard = new();
     private readonly Win32FileDialog _fileDialog = new();
     private readonly Win32MessageBox _messageBox = new();
-    private readonly Dictionary<int, (Key Key, KeyModifiers Modifiers)> _hotkeys = [];
+    private readonly HWND _hiddenWindow;
     private SystemTheme _lastTheme = ReadSystemTheme();
 
     /// <inheritdoc />
-    public override SystemTheme SystemTheme => ReadSystemTheme();
+    public override ApplicationCapabilities Capabilities =>
+        ApplicationCapabilities.Clipboard
+        | ApplicationCapabilities.FileDialog
+        | ApplicationCapabilities.MessageBox
+        | ApplicationCapabilities.TrayIcon
+        | ApplicationCapabilities.GlobalHotkey
+        | ApplicationCapabilities.SystemTheme
+        | ApplicationCapabilities.Monitors;
+
+    /// <inheritdoc />
+    public override SystemTheme SystemTheme => _lastTheme;
 
     /// <inheritdoc />
     public override IClipboard? Clipboard => _clipboard;
@@ -83,6 +92,8 @@ public sealed class Win32Application : Application
             PInvoke.SetProcessDpiAwareness(PROCESS_DPI_AWARENESS.PROCESS_PER_MONITOR_DPI_AWARE);
         else if (OperatingSystem.IsWindowsVersionAtLeast(6, 0, 6000))
             PInvoke.SetProcessDPIAware();
+
+        _hiddenWindow = CreateHiddenWindow();
     }
 
     /// <summary>
@@ -97,52 +108,36 @@ public sealed class Win32Application : Application
                 : throw new PlatformNotSupportedException());
 
     /// <inheritdoc />
-    public override Window CreateWindow() => new Win32Window();
+    protected override Window CreateWindowCore() => new Win32Window();
 
     /// <inheritdoc />
-    public override void Run()
+    protected override unsafe void RunCore()
     {
-        while (!_cancellationTokenSource.IsCancellationRequested)
+        MSG message;
+        while (GetMessageW(&message, 0, 0, 0) > 0)
         {
-            bool worked = false;
-
-            if (Dispatcher.Dequeue(out var task))
-            {
-                worked = true;
-                if (!task.CancellationToken.IsCancellationRequested)
-                    task.Invoke();
-            }
-
-            if (PInvoke.PeekMessage(
-                out var message,
-                HWND.Null,
-                0,
-                0,
-                PEEK_MESSAGE_REMOVE_TYPE.PM_REMOVE))
-            {
-                worked = true;
-                if (message.message is PInvoke.WM_QUIT)
-                    break;
-
-                if (message.message is PInvoke.WM_HOTKEY)
-                {
-                    int id = (int)message.wParam.Value;
-                    if (_hotkeys.TryGetValue(id, out var hotkey))
-                        OnHotkeyPressed(new(id, hotkey.Key, hotkey.Modifiers));
-                }
-
-                PInvoke.TranslateMessage(message);
-                PInvoke.DispatchMessage(message);
-            }
-
-            if (!worked)
-                Thread.Sleep(1);
+            PInvoke.TranslateMessage(message);
+            PInvoke.DispatchMessage(message);
         }
     }
 
+    [LibraryImport("user32.dll", EntryPoint = "GetMessageW")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static unsafe partial int GetMessageW(MSG* lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
     /// <inheritdoc />
-    public override bool RegisterHotkey(int id, Key key, KeyModifiers modifiers)
+    protected override void WakeUpMainLoop()
     {
+        if (!_hiddenWindow.IsNull)
+            PInvoke.PostMessage(_hiddenWindow, WmWakeUp, default, default);
+    }
+
+    /// <inheritdoc />
+    protected override bool RegisterHotkeyCore(int id, Key key, KeyModifiers modifiers)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(6, 0, 6000))
+            return false;
+
         var winModifiers = HOT_KEY_MODIFIERS.MOD_NOREPEAT;
         if ((modifiers & KeyModifiers.Alt) is not 0)
             winModifiers |= HOT_KEY_MODIFIERS.MOD_ALT;
@@ -153,71 +148,89 @@ public sealed class Win32Application : Application
         if ((modifiers & KeyModifiers.Super) is not 0)
             winModifiers |= HOT_KEY_MODIFIERS.MOD_WIN;
 
-        if (!OperatingSystem.IsWindowsVersionAtLeast(6, 0, 6000))
-            return false;
-
-        uint vk = MapKeyToVirtualKey(key);
-        if (vk is 0 || !PInvoke.RegisterHotKey(HWND.Null, id, winModifiers, vk))
-            return false;
-
-        _hotkeys[id] = (key, modifiers);
-        return true;
-    }
-
-    private static uint MapKeyToVirtualKey(Key key)
-    {
-        if (key is >= Key.A and <= Key.Z)
-            return (uint)(0x41 + (key - Key.A));
-        if (key is >= Key.D1 and <= Key.D9)
-            return (uint)(0x31 + (key - Key.D1));
-        if (key is Key.D0)
-            return 0x30;
-        if (key is >= Key.F1 and <= Key.F12)
-            return (uint)(0x70 + (key - Key.F1));
-        if (key is >= Key.F13 and <= Key.F24)
-            return (uint)(0x7C + (key - Key.F13));
-        if (key is Key.Space)
-            return 0x20;
-        if (key is Key.Enter)
-            return 0x0D;
-        if (key is Key.Escape)
-            return 0x1B;
-        if (key is Key.Tab)
-            return 0x09;
-        if (key is Key.Backspace)
-            return 0x08;
-        return 0;
+        uint vk = Win32Input.ToVirtualKey(key);
+        return vk is not 0 && PInvoke.RegisterHotKey(_hiddenWindow, id, winModifiers, vk);
     }
 
     /// <inheritdoc />
-    public override bool UnregisterHotkey(int id)
-    {
-        _hotkeys.Remove(id);
-        return PInvoke.UnregisterHotKey(HWND.Null, id);
-    }
+    protected override void UnregisterHotkeyCore(int id)
+        => PInvoke.UnregisterHotKey(_hiddenWindow, id);
 
     /// <inheritdoc />
-    public override void Shutdown()
-    {
-        _cancellationTokenSource.Cancel();
-        PInvoke.PostQuitMessage(0);
-    }
+    protected override void ShutdownCore() => PInvoke.PostQuitMessage(0);
 
     /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
-        {
-            _cancellationTokenSource.Dispose();
-        }
+        if (!_hiddenWindow.IsNull)
+            PInvoke.DestroyWindow(_hiddenWindow);
 
         base.Dispose(disposing);
+    }
+
+    private static unsafe HWND CreateHiddenWindow()
+    {
+        var hInstance = PInvoke.GetModuleHandle((PCWSTR)null);
+        fixed (char* pClassName = HiddenWindowClassName)
+        {
+            WNDCLASSEXW wndClass = new()
+            {
+                cbSize = (uint)Unsafe.SizeOf<WNDCLASSEXW>(),
+                lpfnWndProc = HiddenWndProcDelegate,
+                hInstance = hInstance,
+                lpszClassName = pClassName
+            };
+
+            PInvoke.RegisterClassEx(in wndClass);
+
+            return PInvoke.CreateWindowEx(
+                0,
+                HiddenWindowClassName,
+                string.Empty,
+                WINDOW_STYLE.WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                0,
+                0,
+                HWND.Null,
+                null,
+                null,
+                null);
+        }
+    }
+
+    private static LRESULT HiddenWndProc(HWND hWnd, uint msg, WPARAM wParam, LPARAM lParam)
+    {
+        if (Current is Win32Application app)
+        {
+            switch (msg)
+            {
+                case WmWakeUp:
+                    app.ProcessDispatcherQueue(DispatcherBudget);
+                    if (app.HasPendingDispatcherTasks)
+                        PInvoke.PostMessage(hWnd, WmWakeUp, default, default);
+                    return default;
+
+                case PInvoke.WM_SETTINGCHANGE:
+                    app.NotifyThemeChanged();
+                    return default;
+
+                case PInvoke.WM_HOTKEY:
+                    app.RaiseHotkey((int)wParam.Value);
+                    return default;
+
+                default:
+                    break;
+            }
+        }
+
+        return PInvoke.DefWindowProc(hWnd, msg, wParam, lParam);
     }
 
     /// <summary>
     /// 检查系统主题是否发生变化并触发 <see cref="Application.SystemThemeChanged"/> 事件。
     /// </summary>
-    internal void NotifyThemeChanged()
+    private void NotifyThemeChanged()
     {
         var current = ReadSystemTheme();
         if (current == _lastTheme)
@@ -230,9 +243,6 @@ public sealed class Win32Application : Application
     /// <summary>
     /// 从 Windows 注册表读取当前系统应用主题。
     /// </summary>
-    /// <returns>
-    /// 当前系统主题枚举值。
-    /// </returns>
     private static SystemTheme ReadSystemTheme()
         => Registry.GetValue(
             @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
@@ -264,16 +274,6 @@ public sealed class Win32Application : Application
             return true;
 
         string name = info.szDevice.ToString();
-        var bounds = Rectangle.FromLTRB(
-            info.monitorInfo.rcMonitor.left,
-            info.monitorInfo.rcMonitor.top,
-            info.monitorInfo.rcMonitor.right,
-            info.monitorInfo.rcMonitor.bottom);
-        var workingArea = Rectangle.FromLTRB(
-            info.monitorInfo.rcWork.left,
-            info.monitorInfo.rcWork.top,
-            info.monitorInfo.rcWork.right,
-            info.monitorInfo.rcWork.bottom);
         bool isPrimary = (info.monitorInfo.dwFlags & 1u) is not 0;
 
         double scaleFactor = 1.0;
@@ -282,6 +282,18 @@ public sealed class Win32Application : Application
         {
             scaleFactor = dpiX / 96.0;
         }
+
+        double invScale = scaleFactor > 0 ? 1.0 / scaleFactor : 1.0;
+        LogicalRect bounds = new(
+            info.monitorInfo.rcMonitor.left * invScale,
+            info.monitorInfo.rcMonitor.top * invScale,
+            (info.monitorInfo.rcMonitor.right - info.monitorInfo.rcMonitor.left) * invScale,
+            (info.monitorInfo.rcMonitor.bottom - info.monitorInfo.rcMonitor.top) * invScale);
+        LogicalRect workingArea = new(
+            info.monitorInfo.rcWork.left * invScale,
+            info.monitorInfo.rcWork.top * invScale,
+            (info.monitorInfo.rcWork.right - info.monitorInfo.rcWork.left) * invScale,
+            (info.monitorInfo.rcWork.bottom - info.monitorInfo.rcWork.top) * invScale);
 
         int refreshRate = 0;
         DEVMODEW devMode = new()

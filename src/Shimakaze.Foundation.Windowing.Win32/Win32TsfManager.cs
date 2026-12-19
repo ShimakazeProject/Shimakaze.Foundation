@@ -1,5 +1,4 @@
 using System;
-using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -82,7 +81,7 @@ internal sealed partial class Win32TsfManager : IDisposable
     /// <param name="position">
     /// 相对于窗口客户区的坐标。
     /// </param>
-    public void SetImePosition(Point position) => _textStore?.SetImePosition(position);
+    public void SetImePosition(LogicalPoint position) => _textStore?.SetImePosition(position);
 
     /// <summary>
     /// 在窗口获得焦点时激活 TSF 文档管理器。

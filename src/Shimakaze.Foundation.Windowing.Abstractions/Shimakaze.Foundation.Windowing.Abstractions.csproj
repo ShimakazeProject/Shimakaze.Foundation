@@ -4,11 +4,4 @@
     <RootNamespace>Shimakaze.Foundation.Windowing</RootNamespace>
   </PropertyGroup>
 
-  <ItemGroup>
-    <InternalsVisibleTo Include="Shimakaze.Foundation.Windowing.Win32" />
-    <InternalsVisibleTo Include="Shimakaze.Foundation.Windowing.Cocoa" />
-    <InternalsVisibleTo Include="Shimakaze.Foundation.Windowing.X" />
-    <InternalsVisibleTo Include="Shimakaze.Foundation.Windowing.Wayland" />
-  </ItemGroup>
-
 </Project>

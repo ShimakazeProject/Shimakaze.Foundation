@@ -1,6 +1,5 @@
 using System;
 using System.ComponentModel;
-using System.Drawing;
 
 using Shimakaze.Foundation.Windowing.Input;
 
@@ -22,14 +21,26 @@ public abstract class Window : IDisposable
     public abstract string Title { get; set; }
 
     /// <summary>
-    /// 获取或设置窗口左上角的位置（以像素为单位）。
+    /// 获取当前平台窗口支持的功能集合。
     /// </summary>
-    public abstract Point Location { get; set; }
+    public virtual WindowCapabilities Capabilities => WindowCapabilities.None;
 
     /// <summary>
-    /// 获取或设置窗口的尺寸（以像素为单位）。
+    /// 获取或设置窗口左上角的逻辑位置。
     /// </summary>
-    public abstract Size Size { get; set; }
+    public abstract LogicalPoint Location { get; set; }
+
+    /// <summary>
+    /// 获取或设置窗口的逻辑尺寸。
+    /// </summary>
+    public abstract LogicalSize Size { get; set; }
+
+    /// <summary>
+    /// 获取窗口客户区的物理像素尺寸。
+    /// </summary>
+    public virtual PixelSize ClientPixelSize => new(
+        (int)Math.Round(Size.Width * ScaleFactor),
+        (int)Math.Round(Size.Height * ScaleFactor));
 
     /// <summary>
     /// 获取一个值，该值指示窗口当前是否可见。
@@ -200,14 +211,14 @@ public abstract class Window : IDisposable
     public virtual double Opacity { get; set; } = 1.0;
 
     /// <summary>
-    /// 获取或设置窗口的最小尺寸（0 表示不限制）。
+    /// 获取或设置窗口的最小逻辑尺寸（0 表示不限制）。
     /// </summary>
-    public virtual Size MinSize { get; set; }
+    public virtual LogicalSize MinSize { get; set; }
 
     /// <summary>
-    /// 获取或设置窗口的最大尺寸（0 表示不限制）。
+    /// 获取或设置窗口的最大逻辑尺寸（0 表示不限制）。
     /// </summary>
-    public virtual Size MaxSize { get; set; }
+    public virtual LogicalSize MaxSize { get; set; }
 
     /// <summary>
     /// 获取或设置一个值，指示窗口是否处于全屏模式。
@@ -231,7 +242,7 @@ public abstract class Window : IDisposable
     /// <param name="height">
     /// 图标高度（像素）。
     /// </param>
-    public virtual void SetIcon(byte[] rgbaData, int width, int height)
+    public virtual void SetIcon(ReadOnlySpan<byte> rgbaData, int width, int height)
     {
     }
 
@@ -253,7 +264,7 @@ public abstract class Window : IDisposable
     /// <param name="hotY">
     /// 光标热点的 Y 坐标。
     /// </param>
-    public virtual void SetCustomCursor(byte[] rgbaData, int width, int height, int hotX = 0, int hotY = 0)
+    public virtual void SetCustomCursor(ReadOnlySpan<byte> rgbaData, int width, int height, int hotX = 0, int hotY = 0)
     {
     }
 
@@ -310,12 +321,17 @@ public abstract class Window : IDisposable
     }
 
     /// <summary>
-    /// 设置输入法（IME）候选框的参考位置（相对于窗口客户区）。
+    /// 设置输入法（IME）候选框的参考位置（相对于窗口客户区的逻辑坐标）。
     /// </summary>
-    /// <param name="position">参考位置（以像素为单位）。</param>
-    public virtual void SetImePosition(Point position)
+    /// <param name="position">参考逻辑位置。</param>
+    public virtual void SetImePosition(LogicalPoint position)
     {
     }
+
+    /// <summary>
+    /// 验证当前调用线程是否为 UI 线程。
+    /// </summary>
+    protected static void VerifyAccess() => Application.Current.Dispatcher.VerifyAccess();
 
     /// <summary>
     /// 引发 <see cref="LocationChanged"/> 事件。

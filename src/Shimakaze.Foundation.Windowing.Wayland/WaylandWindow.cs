@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -28,9 +27,9 @@ public sealed unsafe partial class WaylandWindow : Window
     private nint _cursorPool;
     private nint _cursorBuffer;
     private string _title;
-    private Size _size;
-    private Size _minSize;
-    private Size _maxSize;
+    private LogicalSize _size;
+    private LogicalSize _minSize;
+    private LogicalSize _maxSize;
     private bool _isVisible;
     private bool _isBorderless;
     private bool _isTopMost;
@@ -113,15 +112,24 @@ public sealed unsafe partial class WaylandWindow : Window
     }
 
     /// <inheritdoc />
-    /// <remarks>Wayland 协议不允许客户端主动查询或设置顶级窗口的屏幕坐标，因此始终返回 <see cref="Point.Empty"/>。</remarks>
-    public override Point Location
+    public override WindowCapabilities Capabilities =>
+        WindowCapabilities.MinMaxSize
+        | WindowCapabilities.Borderless
+        | WindowCapabilities.Fullscreen
+        | WindowCapabilities.CustomCursor
+        | WindowCapabilities.Ime
+        | WindowCapabilities.FileDrop;
+
+    /// <inheritdoc />
+    /// <remarks>Wayland 协议不允许客户端主动查询或设置顶级窗口的屏幕坐标，因此始终返回 <see langword="default"/>。</remarks>
+    public override LogicalPoint Location
     {
-        get => Point.Empty;
+        get => default;
         set { }
     }
 
     /// <inheritdoc />
-    public override Size Size
+    public override LogicalSize Size
     {
         get => _size;
         set
@@ -211,7 +219,7 @@ public sealed unsafe partial class WaylandWindow : Window
     }
 
     /// <inheritdoc />
-    public override Size MinSize
+    public override LogicalSize MinSize
     {
         get
         {
@@ -232,15 +240,15 @@ public sealed unsafe partial class WaylandWindow : Window
                     null,
                     WaylandClient.wl_proxy_get_version(_xdgToplevel),
                     0,
-                    value.Width,
-                    (uint)value.Height);
+                    (int)Math.Round(value.Width),
+                    (uint)Math.Round(value.Height));
                 _ = WaylandClient.wl_display_flush(_app.Display);
             }
         }
     }
 
     /// <inheritdoc />
-    public override Size MaxSize
+    public override LogicalSize MaxSize
     {
         get
         {
@@ -261,8 +269,8 @@ public sealed unsafe partial class WaylandWindow : Window
                     null,
                     WaylandClient.wl_proxy_get_version(_xdgToplevel),
                     0,
-                    value.Width,
-                    (uint)value.Height);
+                    (int)Math.Round(value.Width),
+                    (uint)Math.Round(value.Height));
                 _ = WaylandClient.wl_display_flush(_app.Display);
             }
         }
@@ -299,17 +307,17 @@ public sealed unsafe partial class WaylandWindow : Window
     }
 
     /// <inheritdoc />
-    public override void SetIcon(byte[]? rgbaData, int width, int height)
+    public override void SetIcon(ReadOnlySpan<byte> rgbaData, int width, int height)
     {
     }
 
     /// <inheritdoc />
-    public override void SetCustomCursor(byte[]? rgbaData, int width, int height, int hotX = 0, int hotY = 0)
+    public override void SetCustomCursor(ReadOnlySpan<byte> rgbaData, int width, int height, int hotX = 0, int hotY = 0)
     {
         EnsureNotDestroyed();
         DestroyCustomCursor();
 
-        if (rgbaData is null || width <= 0 || height <= 0)
+        if (rgbaData.IsEmpty || width <= 0 || height <= 0)
         {
             if (_app.Pointer is not 0)
             {
@@ -438,10 +446,10 @@ public sealed unsafe partial class WaylandWindow : Window
     }
 
     /// <inheritdoc />
-    public override void SetImePosition(Point position)
+    public override void SetImePosition(LogicalPoint position)
     {
         EnsureNotDestroyed();
-        _app.SetImeCursorRectangle(position.X, position.Y, 1, 20);
+        _app.SetImeCursorRectangle((int)Math.Round(position.X), (int)Math.Round(position.Y), 1, 20);
     }
 
     /// <inheritdoc />
@@ -595,7 +603,7 @@ public sealed unsafe partial class WaylandWindow : Window
     internal void RaiseImeCompositionStart() => OnImeCompositionStart();
     internal void RaiseImeCompositionUpdate(string text, int cursorPosition) => OnImeCompositionUpdate(new(text, cursorPosition));
     internal void RaiseImeCompositionEnd() => OnImeCompositionEnd();
-    internal void RaiseFileDrop(IReadOnlyList<string> files, Point location) => OnFileDrop(new(files, location));
+    internal void RaiseFileDrop(IReadOnlyList<string> files, LogicalPoint location) => OnFileDrop(new(files, location));
 
     private void EnsureNotDestroyed()
         => ObjectDisposedException.ThrowIf(_surface is 0, this);

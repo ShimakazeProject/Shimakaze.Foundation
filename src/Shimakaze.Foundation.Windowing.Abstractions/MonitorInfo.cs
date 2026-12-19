@@ -1,5 +1,3 @@
-using System.Drawing;
-
 namespace Shimakaze.Foundation.Windowing;
 
 /// <summary>
@@ -18,14 +16,14 @@ public sealed class MonitorInfo
     public string Name { get; init; } = string.Empty;
 
     /// <summary>
-    /// 获取显示器的完整边界矩形（物理像素或逻辑坐标，取决于平台）。
+    /// 获取显示器的完整边界矩形（逻辑坐标）。
     /// </summary>
-    public Rectangle Bounds { get; init; }
+    public LogicalRect Bounds { get; init; }
 
     /// <summary>
-    /// 获取显示器的工作区矩形（排除任务栏、Dock 等系统区域）。
+    /// 获取显示器的工作区矩形（逻辑坐标，排除任务栏、Dock 等系统区域）。
     /// </summary>
-    public Rectangle WorkingArea { get; init; }
+    public LogicalRect WorkingArea { get; init; }
 
     /// <summary>
     /// 获取显示器的 DPI 缩放比例（1.0 表示 100%）。

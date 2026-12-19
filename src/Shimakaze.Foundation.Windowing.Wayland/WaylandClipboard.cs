@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -36,7 +35,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     private nint _currentSource;
     private nint _dndOffer;
     private nint _dndSurface;
-    private Point _dndPosition;
+    private LogicalPoint _dndPosition;
 
     /// <summary>
     /// 初始化 <see cref="WaylandClipboard"/> 类的新实例。
@@ -330,7 +329,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 
         clipboard._dndOffer = id;
         clipboard._dndSurface = surface;
-        clipboard._dndPosition = new Point(x >> 8, y >> 8);
+        clipboard._dndPosition = new LogicalPoint(x >> 8, y >> 8);
         if (id is 0)
             return;
 
@@ -362,7 +361,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     private static void OnDataDeviceMotion(nint data, nint dataDevice, uint time, int x, int y)
     {
         if (GCHandle.FromIntPtr(data).Target is WaylandClipboard clipboard)
-            clipboard._dndPosition = new Point(x >> 8, y >> 8);
+            clipboard._dndPosition = new LogicalPoint(x >> 8, y >> 8);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

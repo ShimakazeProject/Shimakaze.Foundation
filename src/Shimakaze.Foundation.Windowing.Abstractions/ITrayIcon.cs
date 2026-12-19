@@ -29,7 +29,7 @@ public interface ITrayIcon : IDisposable
     /// <param name="height">
     /// 图标高度（像素）。
     /// </param>
-    void SetIcon(byte[] rgbaData, int width, int height);
+    void SetIcon(ReadOnlySpan<byte> rgbaData, int width, int height);
 
     /// <summary>
     /// 当用户左键点击托盘图标时发生。

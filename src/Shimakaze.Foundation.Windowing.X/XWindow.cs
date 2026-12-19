@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -34,12 +33,12 @@ public sealed unsafe class XWindow : Window
     private readonly nuint _textUriList;
     private readonly nuint _xdndProperty;
     private nuint _xdndSourceWindow;
-    private Point _xdndDropLocation;
+    private LogicalPoint _xdndDropLocation;
     private bool _isBorderless;
     private bool _isTopMost;
     private double _opacity = 1.0;
-    private Size _minSize;
-    private Size _maxSize;
+    private LogicalSize _minSize;
+    private LogicalSize _maxSize;
     private bool _isFullscreen;
     private bool _isImeEnabled = true;
     private XdgInputContext? _dbusIme;
@@ -47,8 +46,8 @@ public sealed unsafe class XWindow : Window
     private nuint _window;
     private bool _isVisible;
     private WindowState _state = WindowState.Normal;
-    private Point _lastLocation;
-    private Size _lastSize;
+    private LogicalPoint _lastLocation;
+    private LogicalSize _lastSize;
     private readonly HashSet<uint> _pressedKeycodes = [];
     private uint _pendingRepeatKeycode;
     private nuint _pendingRepeatTime;
@@ -240,7 +239,7 @@ public sealed unsafe class XWindow : Window
     }
 
     /// <inheritdoc />
-    public override Size MinSize
+    public override LogicalSize MinSize
     {
         get => _minSize;
         set
@@ -254,7 +253,7 @@ public sealed unsafe class XWindow : Window
     }
 
     /// <inheritdoc />
-    public override Size MaxSize
+    public override LogicalSize MaxSize
     {
         get => _maxSize;
         set
@@ -355,7 +354,21 @@ public sealed unsafe class XWindow : Window
     }
 
     /// <inheritdoc />
-    public override Point Location
+    public override WindowCapabilities Capabilities =>
+        WindowCapabilities.Location
+        | WindowCapabilities.Opacity
+        | WindowCapabilities.TopMost
+        | WindowCapabilities.Borderless
+        | WindowCapabilities.Fullscreen
+        | WindowCapabilities.MinMaxSize
+        | WindowCapabilities.Icon
+        | WindowCapabilities.CustomCursor
+        | WindowCapabilities.MouseCapture
+        | WindowCapabilities.Ime
+        | WindowCapabilities.FileDrop;
+
+    /// <inheritdoc />
+    public override LogicalPoint Location
     {
         get
         {
@@ -366,13 +379,13 @@ public sealed unsafe class XWindow : Window
         set
         {
             EnsureNotDestroyed();
-            _ = X11.XMoveWindow(_app.Display, _window, value.X, value.Y);
+            _ = X11.XMoveWindow(_app.Display, _window, (int)Math.Round(value.X), (int)Math.Round(value.Y));
             _ = X11.XFlush(_app.Display);
         }
     }
 
     /// <inheritdoc />
-    public override Size Size
+    public override LogicalSize Size
     {
         get
         {
@@ -383,7 +396,7 @@ public sealed unsafe class XWindow : Window
         set
         {
             EnsureNotDestroyed();
-            _ = X11.XResizeWindow(_app.Display, _window, (uint)value.Width, (uint)value.Height);
+            _ = X11.XResizeWindow(_app.Display, _window, (uint)Math.Round(value.Width), (uint)Math.Round(value.Height));
             _ = X11.XFlush(_app.Display);
         }
     }
@@ -489,14 +502,14 @@ public sealed unsafe class XWindow : Window
                 break;
 
             case XEventType.ConfigureNotify:
-                Point location = new(xevent.Configure.X, xevent.Configure.Y);
+                LogicalPoint location = new(xevent.Configure.X, xevent.Configure.Y);
                 if (location != _lastLocation)
                 {
                     _lastLocation = location;
                     OnLocationChanged(new(location));
                 }
 
-                Size size = new(xevent.Configure.Width, xevent.Configure.Height);
+                LogicalSize size = new(xevent.Configure.Width, xevent.Configure.Height);
                 if (size != _lastSize)
                 {
                     _lastSize = size;
@@ -575,7 +588,7 @@ public sealed unsafe class XWindow : Window
             case XEventType.ButtonPress:
                 {
                     var btn = xevent.Button;
-                    Point pos = new(btn.X, btn.Y);
+                    LogicalPoint pos = new(btn.X, btn.Y);
                     var mods = XInput.MapModifiers(btn.State);
                     if (btn.Button is 4)
                         OnMouseWheel(new(pos, 0, 1f, mods));
@@ -913,15 +926,15 @@ public sealed unsafe class XWindow : Window
         if (_minSize.Width > 0 || _minSize.Height > 0)
         {
             hints.Flags |= X11.PMinSize;
-            hints.MinWidth = _minSize.Width;
-            hints.MinHeight = _minSize.Height;
+            hints.MinWidth = (int)Math.Round(_minSize.Width);
+            hints.MinHeight = (int)Math.Round(_minSize.Height);
         }
 
         if (_maxSize.Width > 0 || _maxSize.Height > 0)
         {
             hints.Flags |= X11.PMaxSize;
-            hints.MaxWidth = _maxSize.Width;
-            hints.MaxHeight = _maxSize.Height;
+            hints.MaxWidth = (int)Math.Round(_maxSize.Width);
+            hints.MaxHeight = (int)Math.Round(_maxSize.Height);
         }
 
         X11.XSetWMNormalHints(_app.Display, _window, &hints);
@@ -929,9 +942,8 @@ public sealed unsafe class XWindow : Window
     }
 
     /// <inheritdoc />
-    public override void SetIcon(byte[] rgbaData, int width, int height)
+    public override void SetIcon(ReadOnlySpan<byte> rgbaData, int width, int height)
     {
-        ArgumentNullException.ThrowIfNull(rgbaData);
         EnsureNotDestroyed();
 
         int pixelCount = width * height;
@@ -969,9 +981,8 @@ public sealed unsafe class XWindow : Window
     }
 
     /// <inheritdoc />
-    public override void SetCustomCursor(byte[] rgbaData, int width, int height, int hotX = 0, int hotY = 0)
+    public override void SetCustomCursor(ReadOnlySpan<byte> rgbaData, int width, int height, int hotX = 0, int hotY = 0)
     {
-        ArgumentNullException.ThrowIfNull(rgbaData);
         EnsureNotDestroyed();
 
         int pixelCount = width * height;
@@ -1034,12 +1045,12 @@ public sealed unsafe class XWindow : Window
     }
 
     /// <inheritdoc />
-    public override void SetImePosition(Point position)
+    public override void SetImePosition(LogicalPoint position)
     {
         EnsureNotDestroyed();
         if (_dbusIme is not null)
         {
-            _dbusIme.SetCursorRect(position.X, position.Y);
+            _dbusIme.SetCursorRect((int)Math.Round(position.X), (int)Math.Round(position.Y));
             return;
         }
 
@@ -1048,8 +1059,8 @@ public sealed unsafe class XWindow : Window
 
         XPoint spot = new()
         {
-            X = (short)position.X,
-            Y = (short)position.Y
+            X = (short)Math.Round(position.X),
+            Y = (short)Math.Round(position.Y)
         };
         nint list = X11.XVaCreateNestedList(0, "spotLocation", ref spot, 0);
         if (list is not 0)

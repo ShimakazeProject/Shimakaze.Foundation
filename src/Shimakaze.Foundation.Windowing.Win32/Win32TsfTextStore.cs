@@ -36,7 +36,7 @@ internal sealed unsafe class Win32TsfTextStore(
     private int _selectionStart;
     private int _selectionEnd;
     private bool _isComposing;
-    private Point _imePosition;
+    private LogicalPoint _imePosition;
 
     /// <summary>
     /// 设置输入法候选框的参考位置（相对于窗口客户区）。
@@ -44,7 +44,7 @@ internal sealed unsafe class Win32TsfTextStore(
     /// <param name="position">
     /// 相对于窗口客户区的坐标。
     /// </param>
-    public void SetImePosition(Point position) => _imePosition = position;
+    public void SetImePosition(LogicalPoint position) => _imePosition = position;
 
     /// <inheritdoc />
     public void AdviseSink(Guid* riid, object punk, uint dwMask)
@@ -311,7 +311,7 @@ internal sealed unsafe class Win32TsfTextStore(
         if (prc is null || pfClipped is null)
             return;
 
-        var pt = _imePosition;
+        Point pt = new((int)Math.Round(_imePosition.X), (int)Math.Round(_imePosition.Y));
         PInvoke.ClientToScreen(hwnd, ref pt);
 
         prc->left = pt.X;
