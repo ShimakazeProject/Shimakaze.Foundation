@@ -149,6 +149,28 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
         if (_hwnd.IsNull)
             return false;
 
+        if (IntPtr.Size == 4)
+        {
+            NOTIFYICONDATAW_X86 data32 = new()
+            {
+                CbSize = (uint)Unsafe.SizeOf<NOTIFYICONDATAW_X86>(),
+                HWND = _hwnd,
+                UID = 1,
+                UFlags = NOTIFY_ICON_DATA_FLAGS.NIF_MESSAGE | NOTIFY_ICON_DATA_FLAGS.NIF_ICON | NOTIFY_ICON_DATA_FLAGS.NIF_TIP,
+                UCallbackMessage = TrayCallbackMessage,
+                HICON = _icon
+            };
+
+            if (!string.IsNullOrEmpty(Tooltip))
+            {
+                int maxLen = Math.Min(Tooltip.Length, 127);
+                Tooltip.AsSpan(0, maxLen).CopyTo(new Span<char>(data32.SzTip, 128));
+                data32.SzTip[maxLen] = '\0';
+            }
+
+            return Shell_NotifyIconW((uint)message, ref data32);
+        }
+
         NOTIFYICONDATAW data = new()
         {
             CbSize = (uint)Unsafe.SizeOf<NOTIFYICONDATAW>(),
@@ -209,6 +231,30 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
     [LibraryImport("shell32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool Shell_NotifyIconW(uint dwMessage, ref NOTIFYICONDATAW lpData);
+
+    [LibraryImport("shell32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool Shell_NotifyIconW(uint dwMessage, ref NOTIFYICONDATAW_X86 lpData);
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1, CharSet = CharSet.Unicode)]
+    private struct NOTIFYICONDATAW_X86
+    {
+        public uint CbSize;
+        public HWND HWND;
+        public uint UID;
+        public NOTIFY_ICON_DATA_FLAGS UFlags;
+        public uint UCallbackMessage;
+        public HICON HICON;
+        public fixed char SzTip[128];
+        public uint DwState;
+        public uint DwStateMask;
+        public fixed char SzInfo[256];
+        public uint UTimeoutOrVersion;
+        public fixed char SzInfoTitle[64];
+        public uint DwInfoFlags;
+        public Guid GuidItem;
+        public HICON HBalloonIcon;
+    }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NOTIFYICONDATAW

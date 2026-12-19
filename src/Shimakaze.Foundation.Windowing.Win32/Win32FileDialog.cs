@@ -44,19 +44,7 @@ internal sealed partial class Win32FileDialog : IFileDialog
         fixed (char* pTitle = options.Title)
         fixed (char* pInitialDir = options.InitialDirectory)
         {
-            OPENFILENAMEW ofn = new()
-            {
-                LStructSize = (uint)Unsafe.SizeOf<OPENFILENAMEW>(),
-                HwndOwner = GetOwnerHwnd(owner),
-                LpstrFilter = pFilter,
-                LpstrFile = new PWSTR(pBuffer),
-                NMaxFile = (uint)buffer.Length,
-                LpstrInitialDir = pInitialDir,
-                LpstrTitle = pTitle,
-                Flags = flags
-            };
-
-            if (!GetOpenFileNameW(ref ofn))
+            if (!CallGetOpenFileName(GetOwnerHwnd(owner), pFilter, pBuffer, (uint)buffer.Length, pInitialDir, pTitle, flags))
                 return [];
 
             return ParseSelectedFiles(buffer, options.AllowMultiple);
@@ -87,19 +75,7 @@ internal sealed partial class Win32FileDialog : IFileDialog
         fixed (char* pTitle = options.Title)
         fixed (char* pInitialDir = options.InitialDirectory)
         {
-            OPENFILENAMEW ofn = new()
-            {
-                LStructSize = (uint)Unsafe.SizeOf<OPENFILENAMEW>(),
-                HwndOwner = GetOwnerHwnd(owner),
-                LpstrFilter = pFilter,
-                LpstrFile = new PWSTR(pBuffer),
-                NMaxFile = (uint)buffer.Length,
-                LpstrInitialDir = pInitialDir,
-                LpstrTitle = pTitle,
-                Flags = flags
-            };
-
-            if (!GetSaveFileNameW(ref ofn))
+            if (!CallGetSaveFileName(GetOwnerHwnd(owner), pFilter, pBuffer, (uint)buffer.Length, pInitialDir, pTitle, flags))
                 return null;
 
             return ReadNullTerminatedString(buffer);
@@ -268,13 +244,127 @@ internal sealed partial class Win32FileDialog : IFileDialog
             : new string(buffer);
     }
 
+    private static unsafe bool CallGetOpenFileName(
+        HWND hwndOwner,
+        char* lpstrFilter,
+        char* lpstrFile,
+        uint nMaxFile,
+        char* lpstrInitialDir,
+        char* lpstrTitle,
+        OPEN_FILENAME_FLAGS flags)
+    {
+        if (IntPtr.Size == 4)
+        {
+            OPENFILENAMEW_X86 ofn = new()
+            {
+                LStructSize = (uint)Unsafe.SizeOf<OPENFILENAMEW_X86>(),
+                HwndOwner = hwndOwner,
+                LpstrFilter = lpstrFilter,
+                LpstrFile = new PWSTR(lpstrFile),
+                NMaxFile = nMaxFile,
+                LpstrInitialDir = lpstrInitialDir,
+                LpstrTitle = lpstrTitle,
+                Flags = flags
+            };
+            return GetOpenFileNameW(ref ofn);
+        }
+
+        OPENFILENAMEW ofn64 = new()
+        {
+            LStructSize = (uint)Unsafe.SizeOf<OPENFILENAMEW>(),
+            HwndOwner = hwndOwner,
+            LpstrFilter = lpstrFilter,
+            LpstrFile = new PWSTR(lpstrFile),
+            NMaxFile = nMaxFile,
+            LpstrInitialDir = lpstrInitialDir,
+            LpstrTitle = lpstrTitle,
+            Flags = flags
+        };
+        return GetOpenFileNameW(ref ofn64);
+    }
+
+    private static unsafe bool CallGetSaveFileName(
+        HWND hwndOwner,
+        char* lpstrFilter,
+        char* lpstrFile,
+        uint nMaxFile,
+        char* lpstrInitialDir,
+        char* lpstrTitle,
+        OPEN_FILENAME_FLAGS flags)
+    {
+        if (IntPtr.Size == 4)
+        {
+            OPENFILENAMEW_X86 ofn = new()
+            {
+                LStructSize = (uint)Unsafe.SizeOf<OPENFILENAMEW_X86>(),
+                HwndOwner = hwndOwner,
+                LpstrFilter = lpstrFilter,
+                LpstrFile = new PWSTR(lpstrFile),
+                NMaxFile = nMaxFile,
+                LpstrInitialDir = lpstrInitialDir,
+                LpstrTitle = lpstrTitle,
+                Flags = flags
+            };
+            return GetSaveFileNameW(ref ofn);
+        }
+
+        OPENFILENAMEW ofn64 = new()
+        {
+            LStructSize = (uint)Unsafe.SizeOf<OPENFILENAMEW>(),
+            HwndOwner = hwndOwner,
+            LpstrFilter = lpstrFilter,
+            LpstrFile = new PWSTR(lpstrFile),
+            NMaxFile = nMaxFile,
+            LpstrInitialDir = lpstrInitialDir,
+            LpstrTitle = lpstrTitle,
+            Flags = flags
+        };
+        return GetSaveFileNameW(ref ofn64);
+    }
+
     [LibraryImport("comdlg32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetOpenFileNameW(ref OPENFILENAMEW lpofn);
 
     [LibraryImport("comdlg32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetOpenFileNameW(ref OPENFILENAMEW_X86 lpofn);
+
+    [LibraryImport("comdlg32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetSaveFileNameW(ref OPENFILENAMEW lpofn);
+
+    [LibraryImport("comdlg32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetSaveFileNameW(ref OPENFILENAMEW_X86 lpofn);
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1, CharSet = CharSet.Unicode)]
+    private unsafe struct OPENFILENAMEW_X86
+    {
+        public uint LStructSize;
+        public HWND HwndOwner;
+        public HINSTANCE HINSTANCE;
+        public char* LpstrFilter;
+        public PWSTR LpstrCustomFilter;
+        public uint NMaxCustFilter;
+        public uint NFilterIndex;
+        public PWSTR LpstrFile;
+        public uint NMaxFile;
+        public PWSTR LpstrFileTitle;
+        public uint NMaxFileTitle;
+        public char* LpstrInitialDir;
+        public char* LpstrTitle;
+        public OPEN_FILENAME_FLAGS Flags;
+        public ushort NFileOffset;
+        public ushort NFileExtension;
+        public char* LpstrDefExt;
+        public LPARAM LCustData;
+        public nint LpfnHook;
+        public char* LpTemplateName;
+        public void* PvReserved;
+        public uint DwReserved;
+        public uint FlagsEx;
+    }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private unsafe struct OPENFILENAMEW

@@ -1,3 +1,4 @@
+GetMessage
 PeekMessage
 PostMessage
 TranslateMessage

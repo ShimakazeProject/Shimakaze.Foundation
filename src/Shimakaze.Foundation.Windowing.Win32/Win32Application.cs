@@ -111,19 +111,14 @@ public sealed partial class Win32Application : Application
     protected override Window CreateWindowCore() => new Win32Window();
 
     /// <inheritdoc />
-    protected override unsafe void RunCore()
+    protected override void RunCore()
     {
-        MSG message;
-        while (GetMessageW(&message, 0, 0, 0) > 0)
+        while (PInvoke.GetMessage(out var message, HWND.Null, 0, 0))
         {
             PInvoke.TranslateMessage(message);
             PInvoke.DispatchMessage(message);
         }
     }
-
-    [LibraryImport("user32.dll", EntryPoint = "GetMessageW")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static unsafe partial int GetMessageW(MSG* lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
 
     /// <inheritdoc />
     protected override void WakeUpMainLoop()
