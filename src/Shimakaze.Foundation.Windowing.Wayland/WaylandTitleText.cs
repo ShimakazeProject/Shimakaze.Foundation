@@ -106,7 +106,7 @@ internal sealed unsafe class WaylandTitleText : IDisposable
         return value is not null && value.Contains("SC", StringComparison.OrdinalIgnoreCase);
     }
 
-    public void Draw(Span<uint> pixels, int width, int titleHeight, int maxX, string title)
+    public void Draw(Span<uint> pixels, int width, int titleHeight, int maxX, string title, uint color = 0xFF000000u)
     {
         if (_face is 0 || string.IsNullOrEmpty(title) || titleHeight < 15)
             return;
@@ -117,18 +117,9 @@ internal sealed unsafe class WaylandTitleText : IDisposable
         double descent = -face->Descender * scale;
         double baseline = ((titleHeight - (ascent + descent)) / 2.0) + ascent;
 
-        double totalWidth = 0;
-        foreach (Rune rune in title.EnumerateRunes())
-        {
-            uint glyphIndex = FreeType.FT_Get_Char_Index(_face, (ulong)rune.Value);
-            if (FreeType.FT_Load_Glyph(_face, glyphIndex, 0) is not 0)
-                continue;
-            totalWidth += ((FtGlyphSlot*)face->Glyph)->AdvanceX / 64.0;
-        }
-
-        int minX = 8;
+        int minX = 12;
         int limitX = Math.Max(minX, maxX);
-        double penX = (width - totalWidth) / 2.0;
+        double penX = minX;
         foreach (Rune rune in title.EnumerateRunes())
         {
             uint glyphIndex = FreeType.FT_Get_Char_Index(_face, (ulong)rune.Value);
@@ -159,7 +150,7 @@ internal sealed unsafe class WaylandTitleText : IDisposable
                         if (x < minX || x >= limitX)
                             continue;
 
-                        pixels[rowOffset + x] = BlendWhite(pixels[rowOffset + x], alpha);
+                        pixels[rowOffset + x] = BlendColor(pixels[rowOffset + x], color, alpha);
                     }
                 }
             }
@@ -168,12 +159,15 @@ internal sealed unsafe class WaylandTitleText : IDisposable
         }
     }
 
-    private static uint BlendWhite(uint destination, uint alpha)
+    private static uint BlendColor(uint destination, uint color, uint alpha)
     {
         uint inverse = 255 - alpha;
-        uint red = ((((destination >> 16) & 0xFF) * inverse) + (255 * alpha)) / 255;
-        uint green = ((((destination >> 8) & 0xFF) * inverse) + (255 * alpha)) / 255;
-        uint blue = (((destination & 0xFF) * inverse) + (255 * alpha)) / 255;
+        uint srcR = (color >> 16) & 0xFF;
+        uint srcG = (color >> 8) & 0xFF;
+        uint srcB = color & 0xFF;
+        uint red = ((((destination >> 16) & 0xFF) * inverse) + (srcR * alpha)) / 255;
+        uint green = ((((destination >> 8) & 0xFF) * inverse) + (srcG * alpha)) / 255;
+        uint blue = (((destination & 0xFF) * inverse) + (srcB * alpha)) / 255;
         return 0xFF000000u | (red << 16) | (green << 8) | blue;
     }
 

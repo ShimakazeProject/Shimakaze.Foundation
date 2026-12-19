@@ -781,6 +781,7 @@ public sealed unsafe class WaylandApplication : Application
         if (app.Windows.TryGetValue(surface, out var window) && app._pointerWindow == window)
         {
             app._pointerWindow = null;
+            window.ClearClientSideHover();
             window.RaiseMouseLeave();
         }
     }
@@ -792,6 +793,7 @@ public sealed unsafe class WaylandApplication : Application
             return;
 
         app._pointerPosition = new(sx >> 8, sy >> 8);
+        app._pointerWindow.UpdateClientSideHover(app._pointerPosition);
         app._pointerWindow.RaiseMouseMove(new(app._pointerPosition, app._modifiers));
     }
 
