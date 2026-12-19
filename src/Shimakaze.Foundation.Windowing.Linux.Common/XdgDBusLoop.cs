@@ -1,4 +1,7 @@
 using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 
 using Shimakaze.Foundation.Windowing.Linux.Common.Native;
@@ -10,6 +13,16 @@ namespace Shimakaze.Foundation.Windowing.Linux.Common;
 /// </summary>
 public sealed class XdgDBusLoop : IDisposable
 {
+    private const int HandlerResultHandled = 0;
+    private const int HandlerResultNotYetHandled = 1;
+
+    private const string DBusService = "org.freedesktop.DBus";
+    private const string DBusPath = "/org/freedesktop/DBus";
+    private const string DBusInterface = "org.freedesktop.DBus";
+
+    private static readonly Lock s_initLock = new();
+    private static XdgDBusLoop? s_instance;
+
     private readonly CancellationTokenSource _cts = new();
     private readonly Lock _sendLock = new();
 
@@ -17,12 +30,36 @@ public sealed class XdgDBusLoop : IDisposable
     /// <summary>
     /// 获取全局共享的 <see cref="XdgDBusLoop"/> 实例。
     /// </summary>
-    public static XdgDBusLoop Instance => field ??= new();
+    public static XdgDBusLoop Instance
+    {
+        get
+        {
+            XdgDBusLoop? instance = Volatile.Read(ref s_instance);
+            if (instance is not null)
+                return instance;
+
+            lock (s_initLock)
+            {
+                instance = s_instance;
+                if (instance is not null)
+                    return instance;
+
+                instance = new XdgDBusLoop();
+                Volatile.Write(ref s_instance, instance);
+                return instance;
+            }
+        }
+    }
 
     /// <summary>
     /// 获取底层 D-Bus 会话连接句柄。
     /// </summary>
     public nint Connection { get; private set; }
+
+    /// <summary>
+    /// 获取当前连接在总线上的唯一名。
+    /// </summary>
+    public string? UniqueName { get; }
 
     /// <summary>
     /// 获取当前 D-Bus 会话连接是否可用。
@@ -38,6 +75,8 @@ public sealed class XdgDBusLoop : IDisposable
     {
         try
         {
+            // 多线程使用 libdbus 前必须先初始化线程锁，否则内部互斥锁不生效。
+            _ = LibDBus.dbus_threads_init_default();
             Connection = LibDBus.dbus_bus_get_private(LibDBus.BusSession, 0);
         }
         catch (DllNotFoundException)
@@ -49,6 +88,16 @@ public sealed class XdgDBusLoop : IDisposable
             return;
 
         LibDBus.dbus_connection_set_exit_on_disconnect(Connection, 0);
+        UniqueName = Marshal.PtrToStringUTF8(LibDBus.dbus_bus_get_unique_name(Connection));
+
+        unsafe
+        {
+            _ = LibDBus.dbus_connection_add_filter(
+                Connection,
+                (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, int>)&OnMessageFilter,
+                0,
+                0);
+        }
 
         Thread thread = new(Loop)
         {
@@ -62,31 +111,41 @@ public sealed class XdgDBusLoop : IDisposable
     /// 添加 D-Bus 信号匹配规则。
     /// </summary>
     /// <param name="rule">匹配规则字符串。</param>
-    public void AddMatch(string rule)
-    {
-        if (Connection is 0)
-            return;
+    public void AddMatch(string rule) => CallBusMethod("AddMatch", rule);
 
-        lock (_sendLock)
-        {
-            LibDBus.dbus_bus_add_match(Connection, rule, 0);
-            LibDBus.dbus_connection_flush(Connection);
-        }
-    }
+    /// <summary>
+    /// 移除 D-Bus 信号匹配规则。
+    /// </summary>
+    /// <param name="rule">匹配规则字符串。</param>
+    public void RemoveMatch(string rule) => CallBusMethod("RemoveMatch", rule);
 
     /// <summary>
     /// 请求总线名称。
     /// </summary>
     /// <param name="name">要注册的总线服务名。</param>
-    public void RequestName(string name)
+    public unsafe void RequestName(string name)
     {
         if (Connection is 0)
             return;
 
-        lock (_sendLock)
+        nint message = LibDBus.dbus_message_new_method_call(DBusService, DBusPath, DBusInterface, "RequestName");
+        if (message is 0)
+            return;
+
+        try
         {
-            LibDBus.dbus_bus_request_name(Connection, name, 0, 0);
-            LibDBus.dbus_connection_flush(Connection);
+            LibDBus.dbus_message_iter_init_append(message, out var iter);
+            AppendStringBasic(iter, name);
+            uint flags = 0;
+            LibDBus.dbus_message_iter_append_basic(iter, LibDBus.TypeUint32, (nint)(&flags));
+
+            nint reply = SendWithReplyAndBlock(message, 5000);
+            if (reply is not 0)
+                LibDBus.dbus_message_unref(reply);
+        }
+        finally
+        {
+            LibDBus.dbus_message_unref(message);
         }
     }
 
@@ -102,7 +161,6 @@ public sealed class XdgDBusLoop : IDisposable
         lock (_sendLock)
         {
             _ = LibDBus.dbus_connection_send(Connection, message, 0);
-            LibDBus.dbus_connection_flush(Connection);
         }
     }
 
@@ -117,9 +175,34 @@ public sealed class XdgDBusLoop : IDisposable
         if (Connection is 0 || message is 0)
             return 0;
 
+        nint pending;
         lock (_sendLock)
         {
-            return LibDBus.dbus_connection_send_with_reply_and_block(Connection, message, timeoutMilliseconds, 0);
+            if (LibDBus.dbus_connection_send_with_reply(Connection, message, out pending, timeoutMilliseconds) is 0
+                || pending is 0)
+            {
+                return 0;
+            }
+        }
+
+        try
+        {
+            int waitMilliseconds = timeoutMilliseconds > 0 ? timeoutMilliseconds + 1000 : 30000;
+            long deadline = Environment.TickCount64 + waitMilliseconds;
+            SpinWait spin = default;
+            while (LibDBus.dbus_pending_call_get_completed(pending) is 0)
+            {
+                if (Environment.TickCount64 >= deadline)
+                    return 0;
+
+                spin.SpinOnce();
+            }
+
+            return LibDBus.dbus_pending_call_steal_reply(pending);
+        }
+        finally
+        {
+            LibDBus.dbus_pending_call_unref(pending);
         }
     }
 
@@ -134,22 +217,11 @@ public sealed class XdgDBusLoop : IDisposable
     {
         try
         {
-            while (!_cts.IsCancellationRequested && LibDBus.dbus_connection_read_write(Connection, 50) is not 0)
+            // 必须用 dispatch 而不是 pop_message：libdbus 的同步调用依赖内部 dispatch
+            // 把 method return 交给 pending call，pop_message 会把回复抢走。
+            while (!_cts.IsCancellationRequested
+                && LibDBus.dbus_connection_read_write_dispatch(Connection, 5) is not 0)
             {
-                nint msg = LibDBus.dbus_connection_pop_message(Connection);
-                while (msg is not 0)
-                {
-                    try
-                    {
-                        MessageReceived?.Invoke(this, msg);
-                    }
-                    finally
-                    {
-                        LibDBus.dbus_message_unref(msg);
-                    }
-
-                    msg = LibDBus.dbus_connection_pop_message(Connection);
-                }
             }
         }
         finally
@@ -162,4 +234,61 @@ public sealed class XdgDBusLoop : IDisposable
             }
         }
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int OnMessageFilter(nint connection, nint message, nint userData)
+    {
+        try
+        {
+            XdgDBusLoop? loop = Volatile.Read(ref s_instance);
+            loop?.RaiseMessageReceived(message);
+
+            // 方法调用已由订阅者处理（如托盘图标），返回 HANDLED 让 libdbus 不再插手。
+            if (LibDBus.dbus_message_get_type(message) == LibDBus.MessageTypeMethodCall)
+                return HandlerResultHandled;
+        }
+        catch
+        {
+            // 订阅者异常不得穿过原生栈帧。
+        }
+
+        return HandlerResultNotYetHandled;
+    }
+
+    private void CallBusMethod(string method, string argument)
+    {
+        if (Connection is 0)
+            return;
+
+        nint message = LibDBus.dbus_message_new_method_call(DBusService, DBusPath, DBusInterface, method);
+        if (message is 0)
+            return;
+
+        try
+        {
+            LibDBus.dbus_message_iter_init_append(message, out var iter);
+            AppendStringBasic(iter, argument);
+
+            nint reply = SendWithReplyAndBlock(message, 5000);
+            if (reply is not 0)
+                LibDBus.dbus_message_unref(reply);
+        }
+        finally
+        {
+            LibDBus.dbus_message_unref(message);
+        }
+    }
+
+    private static unsafe void AppendStringBasic(in DBusMessageIter iter, string value)
+    {
+        byte[] utf8 = Encoding.UTF8.GetBytes(value + "\0");
+        fixed (byte* p = utf8)
+        {
+            byte* ptr = p;
+            LibDBus.dbus_message_iter_append_basic(iter, LibDBus.TypeString, (nint)(&ptr));
+        }
+    }
+
+    private void RaiseMessageReceived(nint message)
+        => MessageReceived?.Invoke(this, message);
 }

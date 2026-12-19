@@ -18,6 +18,8 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
     /// </summary>
     public static XdgPortalFileDialog Instance { get; } = new();
 
+    private static int s_requestCounter;
+
     private const string PortalDest = "org.freedesktop.portal.Desktop";
     private const string PortalPath = "/org/freedesktop/portal/desktop";
     private const string FileChooserInterface = "org.freedesktop.portal.FileChooser";
@@ -72,14 +74,23 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        string token = $"shimakaze_{Environment.ProcessId}_{Environment.TickCount64}";
+        string? uniqueName = XdgDBusLoop.Instance.UniqueName;
+        if (string.IsNullOrEmpty(uniqueName))
+            return null;
+
+        // Portal 规范：请求对象路径由 handle_token 预测，
+        // 必须先在总线上注册 Response 的匹配规则再发请求，否则早期响应会丢失。
+        string token = $"shimakaze_{Environment.ProcessId}_{Interlocked.Increment(ref s_requestCounter)}";
+        string sender = uniqueName.TrimStart(':').Replace('.', '_');
+        string predictedRequestPath = $"/org/freedesktop/portal/desktop/request/{sender}/{token}";
+
         nint msg = LibDBus.dbus_message_new_method_call(PortalDest, PortalPath, FileChooserInterface, method);
         if (msg is 0)
             return null;
 
         var tcs = new TaskCompletionSource<IReadOnlyList<string>?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        string? requestPath = null;
+        string? requestPath = predictedRequestPath;
 
         void OnMessage(object? sender, nint incoming)
         {
@@ -94,11 +105,13 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
             }
         }
 
-        XdgDBusLoop.Instance.AddMatch(
-            $"type='signal',interface='{RequestInterface}',member='Response'");
+        string predictedMatchRule = CreateResponseMatchRule(predictedRequestPath);
+        string? actualMatchRule = null;
         XdgDBusLoop.Instance.MessageReceived += OnMessage;
         try
         {
+            XdgDBusLoop.Instance.AddMatch(predictedMatchRule);
+
             LibDBus.dbus_message_iter_init_append(msg, out var iter);
 
             // parent_window (s)
@@ -121,20 +134,34 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
             if (reply is 0)
                 return null;
 
-            requestPath = ReadFirstString(reply);
+            string? actualRequestPath = ReadFirstString(reply);
             LibDBus.dbus_message_unref(reply);
-            if (string.IsNullOrEmpty(requestPath))
+            if (string.IsNullOrEmpty(actualRequestPath))
                 return null;
+
+            // 后端返回的请求路径与预测不一致时（理论上不该发生），补订阅实际路径。
+            if (actualRequestPath != predictedRequestPath)
+            {
+                requestPath = actualRequestPath;
+                actualMatchRule = CreateResponseMatchRule(actualRequestPath);
+                XdgDBusLoop.Instance.AddMatch(actualMatchRule);
+            }
 
             using var reg = cancellationToken.Register(static state => ((TaskCompletionSource<IReadOnlyList<string>?>)state!).TrySetCanceled(), tcs);
             return await tcs.Task;
         }
         finally
         {
+            XdgDBusLoop.Instance.RemoveMatch(predictedMatchRule);
+            if (actualMatchRule is not null)
+                XdgDBusLoop.Instance.RemoveMatch(actualMatchRule);
             XdgDBusLoop.Instance.MessageReceived -= OnMessage;
             LibDBus.dbus_message_unref(msg);
         }
     }
+
+    private static string CreateResponseMatchRule(string requestPath)
+        => $"type='signal',interface='{RequestInterface}',member='Response',path='{requestPath}'";
 
     private static unsafe List<string>? ParseResponseUris(nint msg)
     {

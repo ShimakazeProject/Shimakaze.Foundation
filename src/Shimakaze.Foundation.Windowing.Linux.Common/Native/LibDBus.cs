@@ -16,9 +16,7 @@ internal static partial class LibDBus
     public const int TypeStruct = 'r';
     public const int TypeVariant = 'v';
     public const int TypeDictEntry = 'e';
-
-    [LibraryImport(LibDBusName)]
-    public static partial nint dbus_bus_get(int type, nint error);
+    public const int MessageTypeMethodCall = 1;
 
     [LibraryImport(LibDBusName)]
     public static partial nint dbus_bus_get_private(int type, nint error);
@@ -32,11 +30,8 @@ internal static partial class LibDBus
     [LibraryImport(LibDBusName)]
     public static partial void dbus_connection_unref(nint connection);
 
-    [LibraryImport(LibDBusName, StringMarshalling = StringMarshalling.Utf8)]
-    public static partial int dbus_bus_request_name(nint connection, string name, uint flags, nint error);
-
-    [LibraryImport(LibDBusName, StringMarshalling = StringMarshalling.Utf8)]
-    public static partial void dbus_bus_add_match(nint connection, string rule, nint error);
+    [LibraryImport(LibDBusName)]
+    public static partial nint dbus_bus_get_unique_name(nint connection);
 
     [LibraryImport(LibDBusName, StringMarshalling = StringMarshalling.Utf8)]
     public static partial nint dbus_message_new_method_call(string destination, string path, string iface, string method);
@@ -93,17 +88,26 @@ internal static partial class LibDBus
     public static partial int dbus_connection_send(nint connection, nint message, nint serial);
 
     [LibraryImport(LibDBusName)]
-    public static partial nint dbus_connection_send_with_reply_and_block(nint connection, nint message, int timeoutMilliseconds, nint error);
-
-    [LibraryImport(LibDBusName)]
-    public static partial void dbus_connection_flush(nint connection);
-
-    [LibraryImport(LibDBusName)]
-    public static partial int dbus_connection_read_write(nint connection, int timeoutMilliseconds);
-
-    [LibraryImport(LibDBusName)]
     public static partial int dbus_connection_read_write_dispatch(nint connection, int timeoutMilliseconds);
 
     [LibraryImport(LibDBusName)]
-    public static partial nint dbus_connection_pop_message(nint connection);
+    public static partial int dbus_message_get_type(nint message);
+
+    [LibraryImport(LibDBusName)]
+    public static partial int dbus_connection_add_filter(nint connection, nint function, nint userData, nint freeDataFunction);
+
+    [LibraryImport(LibDBusName)]
+    public static partial int dbus_threads_init_default();
+
+    [LibraryImport(LibDBusName)]
+    public static partial int dbus_connection_send_with_reply(nint connection, nint message, out nint pendingReturn, int timeoutMilliseconds);
+
+    [LibraryImport(LibDBusName)]
+    public static partial int dbus_pending_call_get_completed(nint pendingCall);
+
+    [LibraryImport(LibDBusName)]
+    public static partial nint dbus_pending_call_steal_reply(nint pendingCall);
+
+    [LibraryImport(LibDBusName)]
+    public static partial void dbus_pending_call_unref(nint pendingCall);
 }
