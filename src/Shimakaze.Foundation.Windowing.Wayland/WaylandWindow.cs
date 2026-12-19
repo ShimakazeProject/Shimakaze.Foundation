@@ -23,6 +23,7 @@ public sealed unsafe partial class WaylandWindow : Window
     private nint _surface;
     private nint _xdgSurface;
     private nint _xdgToplevel;
+    private nint _decoration;
     private nint _cursorSurface;
     private nint _cursorPool;
     private nint _cursorBuffer;
@@ -95,6 +96,23 @@ public sealed unsafe partial class WaylandWindow : Window
         _xdgToplevelListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, int, int, nint, void>)&OnXdgToplevelConfigure;
         _xdgToplevelListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnXdgToplevelClose;
         _ = WaylandClient.wl_proxy_add_listener(_xdgToplevel, _xdgToplevelListener, GCHandle.ToIntPtr(_selfHandle));
+
+        if (_app.DecorationManager is not 0)
+        {
+            _decoration = WaylandClient.wl_proxy_marshal_flags(
+                _app.DecorationManager,
+                1,
+                WaylandInterfaces.ZxdgToplevelDecorationV1,
+                WaylandClient.wl_proxy_get_version(_app.DecorationManager),
+                0,
+                (nint)0,
+                _xdgToplevel);
+            if (_decoration is not 0)
+            {
+                // 本库不绘制客户端装饰，请求合成器提供服务器端标题栏/最小化/最大化/关闭按钮。
+                WaylandClient.wl_proxy_marshal_flags(_decoration, 1, null, WaylandClient.wl_proxy_get_version(_decoration), 0, 2u);
+            }
+        }
 
         _bufferListener = (nint*)NativeMemory.AllocZeroed((nuint)sizeof(nint));
         _bufferListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnBufferRelease;
@@ -531,6 +549,12 @@ public sealed unsafe partial class WaylandWindow : Window
     {
         DestroyCustomCursor();
         DestroyBuffer();
+
+        if (_decoration is not 0)
+        {
+            WaylandClient.wl_proxy_marshal_flags(_decoration, 0, null, WaylandClient.wl_proxy_get_version(_decoration), WaylandClient.WlMarshalFlagDestroy);
+            _decoration = 0;
+        }
 
         if (_xdgToplevel is not 0)
         {

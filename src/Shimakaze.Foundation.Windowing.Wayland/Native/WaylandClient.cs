@@ -134,6 +134,8 @@ internal static unsafe class WaylandInterfaces
     public static readonly WlInterface* XdgPopup = WaylandProtocols.XdgPopup;
     public static readonly WlInterface* ZwpTextInputManagerV3 = WaylandProtocols.ZwpTextInputManagerV3;
     public static readonly WlInterface* ZwpTextInputV3 = WaylandProtocols.ZwpTextInputV3;
+    public static readonly WlInterface* ZxdgDecorationManagerV1 = WaylandProtocols.ZxdgDecorationManagerV1;
+    public static readonly WlInterface* ZxdgToplevelDecorationV1 = WaylandProtocols.ZxdgToplevelDecorationV1;
 
     private static WlInterface* Get(string symbol)
         => (WlInterface*)NativeLibrary.GetExport(s_waylandClient, symbol);

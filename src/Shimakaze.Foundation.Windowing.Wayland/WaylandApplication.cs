@@ -43,6 +43,7 @@ public sealed unsafe class WaylandApplication : Application
     internal nint Shm { get; private set; }
     internal nint TextInputManager { get; private set; }
     internal nint TextInput { get; private set; }
+    internal nint DecorationManager { get; private set; }
     internal uint LastSerial { get; private set; }
 
     private readonly WaylandClipboard _clipboard;
@@ -261,6 +262,12 @@ public sealed unsafe class WaylandApplication : Application
             TextInputManager = 0;
         }
 
+        if (DecorationManager is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(DecorationManager);
+            DecorationManager = 0;
+        }
+
         if (Registry is not 0)
         {
             WaylandClient.wl_proxy_destroy(Registry);
@@ -446,6 +453,19 @@ public sealed unsafe class WaylandApplication : Application
                 Math.Min(version, 1u),
                 0);
             app.EnsureTextInput();
+        }
+        else if (ifaceName is "zxdg_decoration_manager_v1")
+        {
+            app.DecorationManager = WaylandClient.wl_proxy_marshal_flags(
+                registry,
+                0,
+                WaylandInterfaces.ZxdgDecorationManagerV1,
+                Math.Min(version, 1u),
+                0,
+                name,
+                "zxdg_decoration_manager_v1",
+                Math.Min(version, 1u),
+                0);
         }
         else if (ifaceName is "wl_output")
         {
