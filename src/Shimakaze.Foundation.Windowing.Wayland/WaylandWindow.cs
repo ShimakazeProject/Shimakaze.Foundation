@@ -41,6 +41,7 @@ public sealed unsafe partial class WaylandWindow : Window
     private bool _configured;
     private bool _inConfigure;
     private bool _disposed;
+    private bool _isFocused;
     private string _title;
     private LogicalSize _size;
     private LogicalSize _minSize;
@@ -185,6 +186,9 @@ public sealed unsafe partial class WaylandWindow : Window
 
     /// <inheritdoc />
     public override bool IsVisible => _surface is not 0 && _isVisible;
+
+    /// <inheritdoc />
+    public override bool IsFocused => _isFocused;
 
     /// <inheritdoc />
     public override WindowState WindowState
@@ -832,13 +836,22 @@ public sealed unsafe partial class WaylandWindow : Window
         OnStateChanged(new(newState));
     }
 
-    private void ApplyConfigureStates(bool maximized, bool fullscreen)
+    private void ApplyConfigureStates(bool maximized, bool fullscreen, bool activated)
     {
         _isFullscreen = fullscreen;
         if (maximized)
             SetState(WindowState.Maximized);
         else if (_state is WindowState.Maximized)
             SetState(WindowState.Normal);
+
+        if (_isFocused != activated)
+        {
+            _isFocused = activated;
+            if (activated)
+                RaiseGotFocus();
+            else
+                RaiseLostFocus();
+        }
     }
 
     internal void RaiseKeyDown(KeyEventArgs e) => OnKeyDown(e);
@@ -849,6 +862,8 @@ public sealed unsafe partial class WaylandWindow : Window
     internal void RaiseMouseWheel(MouseWheelEventArgs e) => OnMouseWheel(e);
     internal void RaiseMouseEnter() => OnMouseEnter(EventArgs.Empty);
     internal void RaiseMouseLeave() => OnMouseLeave(EventArgs.Empty);
+    internal void RaiseGotFocus() => OnGotFocus(EventArgs.Empty);
+    internal void RaiseLostFocus() => OnLostFocus(EventArgs.Empty);
     internal void RaiseTextInput(TextInputEventArgs e) => OnTextInput(e);
     internal void RaiseImeCompositionStart() => OnImeCompositionStart();
     internal void RaiseImeCompositionUpdate(string text, int cursorPosition) => OnImeCompositionUpdate(new(text, cursorPosition));

@@ -26,6 +26,7 @@ public sealed unsafe partial class WaylandWindow
 
         bool maximized = false;
         bool fullscreen = false;
+        bool activated = false;
         if (states is not 0)
         {
             WlArray* array = (WlArray*)states;
@@ -43,12 +44,15 @@ public sealed unsafe partial class WaylandWindow
                         case 1: // fullscreen
                             fullscreen = true;
                             break;
+                        case 3: // activated
+                            activated = true;
+                            break;
                     }
                 }
             }
         }
 
-        window.ApplyConfigureStates(maximized, fullscreen);
+        window.ApplyConfigureStates(maximized, fullscreen, activated);
 
         if (width > 0 && height > 0)
         {
