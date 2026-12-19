@@ -14,6 +14,7 @@ public sealed unsafe partial class WaylandWindow
             return;
 
         WaylandClient.wl_proxy_marshal_flags(xdgSurface, 4, null, WaylandClient.wl_proxy_get_version(xdgSurface), 0, serial);
+        window._configured = true;
         window.CommitSurface();
     }
 
@@ -24,7 +25,27 @@ public sealed unsafe partial class WaylandWindow
             return;
 
         if (width > 0 && height > 0)
-            window.Size = new(width, height);
+        {
+            window._inConfigure = true;
+            try
+            {
+                window.Size = new(width, height);
+            }
+            finally
+            {
+                window._inConfigure = false;
+            }
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnBufferRelease(nint data, nint buffer)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandWindow window)
+            return;
+
+        if (buffer != window._shmBuffer && window._retiredBuffers.Remove(buffer))
+            WaylandClient.wl_proxy_destroy(buffer);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

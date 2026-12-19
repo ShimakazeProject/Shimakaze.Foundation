@@ -26,6 +26,14 @@ public sealed unsafe partial class WaylandWindow : Window
     private nint _cursorSurface;
     private nint _cursorPool;
     private nint _cursorBuffer;
+    private readonly nint* _bufferListener;
+    private readonly HashSet<nint> _retiredBuffers = [];
+    private nint _shmPool;
+    private nint _shmBuffer;
+    private int _bufferWidth;
+    private int _bufferHeight;
+    private bool _configured;
+    private bool _inConfigure;
     private string _title;
     private LogicalSize _size;
     private LogicalSize _minSize;
@@ -88,6 +96,9 @@ public sealed unsafe partial class WaylandWindow : Window
         _xdgToplevelListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnXdgToplevelClose;
         _ = WaylandClient.wl_proxy_add_listener(_xdgToplevel, _xdgToplevelListener, GCHandle.ToIntPtr(_selfHandle));
 
+        _bufferListener = (nint*)NativeMemory.AllocZeroed((nuint)sizeof(nint));
+        _bufferListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnBufferRelease;
+
         _app.Windows[_surface] = this;
         Title = title;
         CommitSurface();
@@ -143,6 +154,8 @@ public sealed unsafe partial class WaylandWindow : Window
 
             _size = value;
             OnSizeChanged(new(value));
+            if (_isVisible && !_inConfigure)
+                CommitSurface();
         }
     }
 
@@ -517,6 +530,7 @@ public sealed unsafe partial class WaylandWindow : Window
     protected override void Dispose(bool disposing)
     {
         DestroyCustomCursor();
+        DestroyBuffer();
 
         if (_xdgToplevel is not 0)
         {
@@ -541,6 +555,7 @@ public sealed unsafe partial class WaylandWindow : Window
 
         NativeMemory.Free(_xdgSurfaceListener);
         NativeMemory.Free(_xdgToplevelListener);
+        NativeMemory.Free(_bufferListener);
 
         if (_selfHandle.IsAllocated)
             _selfHandle.Free();
@@ -586,8 +601,131 @@ public sealed unsafe partial class WaylandWindow : Window
 
     private void CommitSurface()
     {
-        WaylandClient.wl_proxy_marshal_flags(_surface, 6, null, WaylandClient.wl_proxy_get_version(_surface), 0);
+        uint version = WaylandClient.wl_proxy_get_version(_surface);
+        if (_isVisible && _configured)
+        {
+            EnsureBuffer();
+            if (_shmBuffer is not 0)
+            {
+                WaylandClient.wl_proxy_marshal_flags(_surface, 1, null, version, 0, _shmBuffer, 0, 0);
+                WaylandClient.wl_proxy_marshal_flags(_surface, 2, null, version, 0, 0, 0, _bufferWidth, _bufferHeight);
+            }
+        }
+
+        WaylandClient.wl_proxy_marshal_flags(_surface, 6, null, version, 0);
         _ = WaylandClient.wl_display_flush(_app.Display);
+    }
+
+    private void EnsureBuffer()
+    {
+        if (_app.Shm is 0 || _surface is 0)
+            return;
+
+        int width = Math.Max(1, (int)Math.Round(_size.Width));
+        int height = Math.Max(1, (int)Math.Round(_size.Height));
+        if (_shmBuffer is not 0 && _bufferWidth == width && _bufferHeight == height)
+            return;
+
+        if (_shmBuffer is not 0)
+        {
+            _retiredBuffers.Add(_shmBuffer);
+            _shmBuffer = 0;
+        }
+
+        if (_shmPool is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(_shmPool);
+            _shmPool = 0;
+        }
+
+        int stride = width * 4;
+        int size = stride * height;
+        int fd = memfd_create("shimakaze_window", 0);
+        if (fd < 0)
+            return;
+
+        if (ftruncate(fd, size) is not 0)
+        {
+            _ = close(fd);
+            return;
+        }
+
+        nint mapped = mmap(0, (nuint)size, 3, 1, fd, 0);
+        if (mapped == -1)
+        {
+            _ = close(fd);
+            return;
+        }
+
+        // ARGB8888（小端内存序 B G R A）：先用浅灰色占位填充整个窗口。
+        byte* pixels = (byte*)mapped;
+        for (int i = 0; i < size; i += 4)
+        {
+            pixels[i] = 0xF0;
+            pixels[i + 1] = 0xF0;
+            pixels[i + 2] = 0xF0;
+            pixels[i + 3] = 0xFF;
+        }
+
+        _ = munmap(mapped, (nuint)size);
+
+        _shmPool = WaylandClient.wl_proxy_marshal_flags(
+            _app.Shm,
+            0,
+            WaylandInterfaces.WlShmPool,
+            WaylandClient.wl_proxy_get_version(_app.Shm),
+            0,
+            (nint)0,
+            fd,
+            size);
+        _ = close(fd);
+        if (_shmPool is 0)
+            return;
+
+        _shmBuffer = WaylandClient.wl_proxy_marshal_flags(
+            _shmPool,
+            0,
+            WaylandInterfaces.WlBuffer,
+            WaylandClient.wl_proxy_get_version(_shmPool),
+            0,
+            (nint)0,
+            0,
+            width,
+            height,
+            stride,
+            0u);
+        if (_shmBuffer is 0)
+        {
+            WaylandClient.wl_proxy_destroy(_shmPool);
+            _shmPool = 0;
+            return;
+        }
+
+        _ = WaylandClient.wl_proxy_add_listener(_shmBuffer, _bufferListener, GCHandle.ToIntPtr(_selfHandle));
+        _bufferWidth = width;
+        _bufferHeight = height;
+    }
+
+    private void DestroyBuffer()
+    {
+        if (_shmBuffer is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(_shmBuffer);
+            _shmBuffer = 0;
+        }
+
+        if (_shmPool is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(_shmPool);
+            _shmPool = 0;
+        }
+
+        foreach (nint buffer in _retiredBuffers)
+            WaylandClient.wl_proxy_destroy(buffer);
+
+        _retiredBuffers.Clear();
+        _bufferWidth = 0;
+        _bufferHeight = 0;
     }
 
     private void SetState(WindowState newState)
