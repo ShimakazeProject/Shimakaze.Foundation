@@ -47,6 +47,8 @@ public sealed unsafe class WaylandApplication : Application
 
     private readonly WaylandClipboard _clipboard;
     private readonly XdgPortalTheme _themeMonitor;
+    private readonly XdgGlobalShortcuts _globalShortcuts = new();
+    private readonly Dictionary<int, XdgGlobalShortcuts.ShortcutRegistration> _hotkeyRegistrations = [];
     private WaylandWindow? _pointerWindow;
     private WaylandWindow? _keyboardWindow;
     private WaylandWindow? _imeWindow;
@@ -149,6 +151,7 @@ public sealed unsafe class WaylandApplication : Application
         | ApplicationCapabilities.FileDialog
         | ApplicationCapabilities.MessageBox
         | ApplicationCapabilities.TrayIcon
+        | ApplicationCapabilities.GlobalHotkey
         | ApplicationCapabilities.SystemTheme
         | ApplicationCapabilities.Monitors;
 
@@ -212,6 +215,11 @@ public sealed unsafe class WaylandApplication : Application
     {
         if (disposing)
         {
+            foreach (XdgGlobalShortcuts.ShortcutRegistration registration in _hotkeyRegistrations.Values)
+                registration.Dispose();
+            _hotkeyRegistrations.Clear();
+
+            _globalShortcuts.Dispose();
             _themeMonitor.Dispose();
             _clipboard.Dispose();
             _cancellationTokenSource.Dispose();
@@ -289,11 +297,33 @@ public sealed unsafe class WaylandApplication : Application
     public override ITrayIcon? CreateTrayIcon() => new XdgTrayIcon();
 
     /// <inheritdoc />
-    protected override bool RegisterHotkeyCore(int id, Key key, KeyModifiers modifiers) => false;
+    protected override bool RegisterHotkeyCore(int id, Key key, KeyModifiers modifiers)
+    {
+        string? trigger = WaylandInput.FormatTrigger(key, modifiers);
+        if (trigger is null)
+            return false;
+
+        string shortcutId = $"shimakaze_hotkey_{id}";
+        XdgGlobalShortcuts.ShortcutRegistration? registration = _globalShortcuts.Register(
+            shortcutId,
+            $"Shimakaze.Foundation hotkey {trigger}",
+            trigger,
+            () =>
+            {
+                _ = Dispatcher.InvokeAsync(Threading.DispatcherPriority.Normal, () => RaiseHotkey(id));
+            });
+        if (registration is null)
+            return false;
+
+        _hotkeyRegistrations[id] = registration;
+        return true;
+    }
 
     /// <inheritdoc />
     protected override void UnregisterHotkeyCore(int id)
     {
+        if (_hotkeyRegistrations.Remove(id, out XdgGlobalShortcuts.ShortcutRegistration? registration))
+            registration.Dispose();
     }
 
     /// <inheritdoc />

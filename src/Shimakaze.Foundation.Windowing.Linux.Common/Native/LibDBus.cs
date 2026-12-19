@@ -12,6 +12,7 @@ internal static partial class LibDBus
     public const int TypeInt32 = 'i';
     public const int TypeUint32 = 'u';
     public const int TypeString = 's';
+    public const int TypeObjectPath = 'o';
     public const int TypeArray = 'a';
     public const int TypeStruct = 'r';
     public const int TypeVariant = 'v';
