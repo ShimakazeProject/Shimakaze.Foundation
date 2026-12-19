@@ -132,8 +132,14 @@ timer.Start();
 bool allowClose = false;
 window.Closing += (_, e) =>
 {
-    if (allowClose || app.MessageBox is null)
+    if (allowClose)
         return;
+
+    if (!app.Capabilities.HasFlag(ApplicationCapabilities.MessageBox) || app.MessageBox is null)
+    {
+        Console.WriteLine("当前平台不支持 MessageBox，默认允许关闭（Yes）。");
+        return;
+    }
 
     e.Cancel = true;
     _ = app.MessageBox.ShowAsync(window, "确定要退出示例程序吗？", "退出确认", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
@@ -152,9 +158,26 @@ window.Closed += (_, _) =>
     app.Shutdown();
 };
 
+PrintCapabilities("ApplicationCapabilities", app.Capabilities);
+PrintCapabilities("WindowCapabilities", window.Capabilities);
+
 window.Show();
 app.MainWindow = window;
 app.Run();
+
+static void PrintCapabilities<T>(string title, T current) where T : struct, Enum
+{
+    Console.WriteLine($"=== {title} ===");
+    foreach (var value in Enum.GetValues<T>())
+    {
+        if (value.Equals(default(T)))
+            continue;
+
+        bool enabled = current.HasFlag(value);
+        string status = enabled ? "\x1b[32mEnable\x1b[0m" : "\x1b[31mDisable\x1b[0m";
+        Console.WriteLine($"  {value,-16}: {status}");
+    }
+}
 
 void HandleShortcutKey(Application app, Window window, KeyEventArgs e)
 {
@@ -203,8 +226,14 @@ void HandleShortcutKey(Application app, Window window, KeyEventArgs e)
         if (app.Clipboard.IsHtmlSupported && !e.Modifiers.HasFlag(KeyModifiers.Shift))
             app.Clipboard.SetHtml("<b>Hello HTML</b>");
     }
-    else if (e.Key is Key.F10 && app.FileDialog is not null)
+    else if (e.Key is Key.F10)
     {
+        if (!app.Capabilities.HasFlag(ApplicationCapabilities.FileDialog) || app.FileDialog is null)
+        {
+            Console.WriteLine("当前平台不支持 FileDialog。");
+            return;
+        }
+
         _ = app.FileDialog.OpenFileAsync(window, new() { Title = "选择文件", AllowMultiple = true })
             .ContinueWith(static t => Console.WriteLine($"OpenFile: {string.Join(", ", t.Result)}"), System.Threading.Tasks.TaskScheduler.Default);
     }
