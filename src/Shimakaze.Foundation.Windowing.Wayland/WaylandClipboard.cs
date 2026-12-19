@@ -5,7 +5,9 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Threading;
 
+using Shimakaze.Foundation.Windowing.Threading;
 using Shimakaze.Foundation.Windowing.Wayland.Native;
 
 namespace Shimakaze.Foundation.Windowing.Wayland;
@@ -30,7 +32,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     private readonly nint* _dataDeviceListener;
     private readonly nint* _dataOfferListener;
     private readonly nint* _dataSourceListener;
-    private readonly Dictionary<nint, HashSet<string>> _offerMimeTypes = [];
+    private readonly Dictionary<nint, OfferState> _offers = [];
     private readonly Dictionary<string, byte[]> _pendingData = [];
     private bool _disposed;
 
@@ -39,7 +41,25 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     private nint _currentSource;
     private nint _dndOffer;
     private nint _dndSurface;
+    private uint _dndSerial;
+    private bool _dndSerialValid;
     private LogicalPoint _dndPosition;
+    private PendingDrop? _pendingDrop;
+
+    private sealed class OfferState
+    {
+        public HashSet<string> MimeTypes { get; } = [];
+        public string? AcceptedMime { get; set; }
+    }
+
+    private sealed class PendingDrop(WaylandClipboard clipboard, nint offer, nint surface, LogicalPoint position, int fd)
+    {
+        public WaylandClipboard Clipboard { get; } = clipboard;
+        public nint Offer { get; } = offer;
+        public nint Surface { get; } = surface;
+        public LogicalPoint Position { get; } = position;
+        public int Fd { get; } = fd;
+    }
 
     /// <summary>
     /// 初始化 <see cref="WaylandClipboard"/> 类的新实例。
@@ -183,11 +203,23 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             return;
 
         _disposed = true;
+        HashSet<nint> offers = [.. _offers.Keys];
         if (_currentOffer is not 0)
+            offers.Add(_currentOffer);
+        if (_dndOffer is not 0)
+            offers.Add(_dndOffer);
+        if (_pendingDrop is not null)
+            offers.Add(_pendingDrop.Offer);
+        foreach (nint offer in offers)
         {
-            WaylandClient.wl_proxy_destroy(_currentOffer);
-            _currentOffer = 0;
+            WaylandClient.wl_proxy_destroy(offer);
         }
+
+        _offers.Clear();
+        _currentOffer = 0;
+        _dndOffer = 0;
+        _dndSurface = 0;
+        _pendingDrop = null;
 
         if (_currentSource is not 0)
         {
@@ -221,13 +253,13 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 
     private byte[]? ReceiveBytesFromOffer(nint offer, params string[] candidateMimeTypes)
     {
-        if (offer is 0 || !_offerMimeTypes.TryGetValue(offer, out var mimeTypes))
+        if (offer is 0 || !_offers.TryGetValue(offer, out var state))
             return null;
 
         string? selectedMime = null;
         foreach (string candidate in candidateMimeTypes)
         {
-            if (mimeTypes.Contains(candidate))
+            if (state.MimeTypes.Contains(candidate))
             {
                 selectedMime = candidate;
                 break;
@@ -364,7 +396,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         if (GCHandle.FromIntPtr(data).Target is not WaylandClipboard clipboard || id is 0)
             return;
 
-        clipboard._offerMimeTypes[id] = [];
+        clipboard._offers[id] = new OfferState();
         _ = WaylandClient.wl_proxy_add_listener(id, clipboard._dataOfferListener, data);
     }
 
@@ -376,16 +408,13 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 
         clipboard._dndOffer = id;
         clipboard._dndSurface = surface;
+        clipboard._dndSerial = serial;
+        clipboard._dndSerialValid = id is not 0;
         clipboard._dndPosition = new LogicalPoint(x >> 8, y >> 8);
         if (id is 0)
             return;
 
-        uint version = WaylandClient.wl_proxy_get_version(id);
-        WaylandClient.wl_proxy_marshal_flags(id, 0, null, version, 0, serial, UriListMimeType);
-        if (version >= 3)
-            WaylandClient.wl_proxy_marshal_flags(id, 4, null, version, 0, 1u, 1u);
-
-        _ = WaylandClient.wl_display_flush(clipboard._application.Display);
+        clipboard.TryAcceptDrag(id);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -394,14 +423,20 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         if (GCHandle.FromIntPtr(data).Target is not WaylandClipboard clipboard)
             return;
 
-        if (clipboard._dndOffer is not 0 && clipboard._dndOffer != clipboard._currentOffer)
-        {
-            clipboard._offerMimeTypes.Remove(clipboard._dndOffer);
-            WaylandClient.wl_proxy_destroy(clipboard._dndOffer);
-        }
-
+        nint offer = clipboard._dndOffer;
         clipboard._dndOffer = 0;
         clipboard._dndSurface = 0;
+        clipboard._dndSerialValid = false;
+        if (offer is not 0
+            && offer != clipboard._currentOffer
+            && offer != clipboard._pendingDrop?.Offer)
+        {
+            if (clipboard._offers.Remove(offer))
+                DestroyOffer(offer);
+            else
+                WaylandClient.wl_proxy_destroy(offer);
+            _ = WaylandClient.wl_display_flush(clipboard._application.Display);
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -417,31 +452,29 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         if (GCHandle.FromIntPtr(data).Target is not WaylandClipboard clipboard)
             return;
 
+        if (clipboard._pendingDrop is not null)
+            return;
+
         nint offer = clipboard._dndOffer;
         nint surface = clipboard._dndSurface;
         if (offer is 0 || surface is 0)
             return;
 
-        byte[]? bytes = clipboard.ReceiveBytesFromOffer(offer, UriListMimeType);
+        clipboard._offers.TryGetValue(offer, out OfferState? state);
+        string? mime = state?.AcceptedMime ?? SelectDropMime(state?.MimeTypes) ?? UriListMimeType;
 
-        // 等待数据期间可能已收到 leave 事件并销毁了 offer，仅当 offer 仍有效时发送 finish。
-        if (clipboard._dndOffer == offer)
-        {
-            uint version = WaylandClient.wl_proxy_get_version(offer);
-            if (version >= 3)
-            {
-                WaylandClient.wl_proxy_marshal_flags(offer, 3, null, version, 0);
-                _ = WaylandClient.wl_display_flush(clipboard._application.Display);
-            }
-        }
+        int* fds = stackalloc int[2];
+        if (pipe(fds) is not 0)
+            return;
 
-        if (bytes is not null
-            && clipboard._application.Windows.TryGetValue(surface, out var window))
-        {
-            var files = ParseUriList(bytes);
-            if (files.Count > 0)
-                window.RaiseFileDrop(files, clipboard._dndPosition);
-        }
+        uint version = WaylandClient.wl_proxy_get_version(offer);
+        WaylandClient.wl_proxy_marshal_flags(offer, 1, null, version, 0, mime, fds[1]);
+        _ = close(fds[1]);
+        _ = WaylandClient.wl_display_flush(clipboard._application.Display);
+
+        PendingDrop pending = new(clipboard, offer, surface, clipboard._dndPosition, fds[0]);
+        clipboard._pendingDrop = pending;
+        _ = ThreadPool.QueueUserWorkItem(static state => ReadDropData((PendingDrop)state!), pending);
     }
 
     private static List<string> ParseUriList(byte[] data)
@@ -451,12 +484,18 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         string[] lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         foreach (string rawLine in lines)
         {
-            string line = rawLine.Trim();
+            string line = rawLine.Trim().TrimStart('\uFEFF');
             if (line.Length is 0 || line.StartsWith('#'))
                 continue;
 
-            if (Uri.TryCreate(line, UriKind.Absolute, out var uri) && uri.IsFile)
+            if (Uri.TryCreate(line, UriKind.Absolute, out Uri? uri) && uri.IsFile)
+            {
                 files.Add(uri.LocalPath);
+                continue;
+            }
+
+            if (line.StartsWith('/') && !line.Contains('\0'))
+                files.Add(line);
         }
 
         return files;
@@ -470,8 +509,11 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 
         if (clipboard._currentOffer is not 0 && clipboard._currentOffer != id)
         {
-            clipboard._offerMimeTypes.Remove(clipboard._currentOffer);
-            WaylandClient.wl_proxy_destroy(clipboard._currentOffer);
+            if (clipboard._offers.Remove(clipboard._currentOffer))
+                DestroyOffer(clipboard._currentOffer);
+            else
+                WaylandClient.wl_proxy_destroy(clipboard._currentOffer);
+            _ = WaylandClient.wl_display_flush(clipboard._application.Display);
         }
 
         clipboard._currentOffer = id;
@@ -484,8 +526,143 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             return;
 
         string? mime = Marshal.PtrToStringUTF8((nint)mimeType);
-        if (mime is not null && clipboard._offerMimeTypes.TryGetValue(offer, out var mimeTypes))
-            mimeTypes.Add(mime);
+        if (mime is not null && clipboard._offers.TryGetValue(offer, out OfferState? state))
+        {
+            _ = state.MimeTypes.Add(mime);
+            clipboard.TryAcceptDrag(offer);
+        }
+    }
+
+    private void TryAcceptDrag(nint offer)
+    {
+        if (!_dndSerialValid || offer != _dndOffer)
+            return;
+        if (!_offers.TryGetValue(offer, out OfferState? state) || state.AcceptedMime is not null)
+            return;
+
+        string? mime = SelectDropMime(state.MimeTypes);
+        if (mime is null)
+            return;
+
+        state.AcceptedMime = mime;
+        uint version = WaylandClient.wl_proxy_get_version(offer);
+        WaylandClient.wl_proxy_marshal_flags(offer, 0, null, version, 0, _dndSerial, mime);
+        if (version >= 3)
+            WaylandClient.wl_proxy_marshal_flags(offer, 4, null, version, 0, 1u, 1u);
+        _ = WaylandClient.wl_display_flush(_application.Display);
+    }
+
+    private static string? SelectDropMime(HashSet<string>? mimeTypes)
+    {
+        if (mimeTypes is null)
+            return null;
+
+        if (mimeTypes.Contains(UriListMimeType))
+            return UriListMimeType;
+        foreach (string mime in mimeTypes)
+        {
+            if (mime.StartsWith("text/uri-list;", StringComparison.OrdinalIgnoreCase))
+                return mime;
+        }
+
+        if (mimeTypes.Contains(Utf8MimeType))
+            return Utf8MimeType;
+        foreach (string mime in mimeTypes)
+        {
+            if (string.Equals(mime, Utf8MimeType, StringComparison.OrdinalIgnoreCase))
+                return mime;
+        }
+
+        if (mimeTypes.Contains(PlainMimeType))
+            return PlainMimeType;
+        foreach (string mime in mimeTypes)
+        {
+            if (mime.StartsWith("text/plain;", StringComparison.OrdinalIgnoreCase))
+                return mime;
+        }
+
+        return null;
+    }
+
+    private static void ReadDropData(object? state)
+    {
+        if (state is not PendingDrop pending)
+            return;
+
+        using MemoryStream ms = new();
+        byte[] buffer = new byte[4096];
+        fixed (byte* ptr = buffer)
+        {
+            while (true)
+            {
+                nint bytesRead = read(pending.Fd, ptr, (nuint)buffer.Length);
+                if (bytesRead > 0)
+                {
+                    ms.Write(buffer, 0, (int)bytesRead);
+                    continue;
+                }
+                if (bytesRead < 0 && Marshal.GetLastPInvokeError() == 4) // EINTR
+                    continue;
+                break;
+            }
+        }
+
+        _ = close(pending.Fd);
+        pending.Clipboard.QueueDropCompletion(pending, ms.ToArray());
+    }
+
+    private void QueueDropCompletion(PendingDrop pending, byte[] data)
+    {
+        if (_disposed)
+            return;
+
+        _ = _application.Dispatcher.InvokeAsync(DispatcherPriority.Normal, () => CompleteDrop(pending, data));
+    }
+
+    private void CompleteDrop(PendingDrop pending, byte[] data)
+    {
+        if (_disposed)
+            return;
+
+        nint offer = pending.Offer;
+        if (_offers.Remove(offer))
+        {
+            if (_application.Display is not 0)
+            {
+                uint version = WaylandClient.wl_proxy_get_version(offer);
+                if (version >= 3)
+                    WaylandClient.wl_proxy_marshal_flags(offer, 3, null, version, 0);
+                DestroyOffer(offer);
+                _ = WaylandClient.wl_display_flush(_application.Display);
+            }
+            else
+            {
+                WaylandClient.wl_proxy_destroy(offer);
+            }
+        }
+
+        if (_pendingDrop == pending)
+            _pendingDrop = null;
+        if (_dndOffer == offer)
+        {
+            _dndOffer = 0;
+            _dndSurface = 0;
+            _dndSerialValid = false;
+        }
+
+        List<string> files = ParseUriList(data);
+        if (files.Count > 0 && _application.Windows.TryGetValue(pending.Surface, out WaylandWindow? window))
+            window.RaiseFileDrop(files, pending.Position);
+    }
+
+    private static void DestroyOffer(nint offer)
+    {
+        WaylandClient.wl_proxy_marshal_flags(
+            offer,
+            2,
+            null,
+            WaylandClient.wl_proxy_get_version(offer),
+            WaylandClient.WlMarshalFlagDestroy);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -559,7 +736,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     [LibraryImport("libc", EntryPoint = "pipe")]
     private static partial int pipe(int* fds);
 
-    [LibraryImport("libc", EntryPoint = "read")]
+    [LibraryImport("libc", EntryPoint = "read", SetLastError = true)]
     private static partial nint read(int fd, byte* buf, nuint count);
 
     [LibraryImport("libc", EntryPoint = "write")]
