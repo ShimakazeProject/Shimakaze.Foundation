@@ -19,6 +19,7 @@ namespace Shimakaze.Foundation.Windowing.Wayland;
 public sealed unsafe class WaylandApplication : Application
 {
     private readonly CancellationTokenSource _cancellationTokenSource = new();
+    private const short PollIn = 0x0001;
     private readonly GCHandle _selfHandle;
     private readonly nint* _registryListener;
     private readonly nint* _xdgWmBaseListener;
@@ -73,7 +74,8 @@ public sealed unsafe class WaylandApplication : Application
             1,
             WaylandInterfaces.WlRegistry,
             WaylandClient.wl_proxy_get_version(Display),
-            0);
+            0,
+            (nint)0);
 
         _registryListener = (nint*)NativeMemory.AllocZeroed((nuint)(2 * sizeof(nint)));
         _registryListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, byte*, uint, void>)&OnRegistryGlobal;
@@ -87,19 +89,24 @@ public sealed unsafe class WaylandApplication : Application
         _seatListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, void>)&OnSeatCapabilities;
         _seatListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte*, void>)&OnSeatName;
 
-        _pointerListener = (nint*)NativeMemory.AllocZeroed((nuint)(5 * sizeof(nint)));
+        _pointerListener = (nint*)NativeMemory.AllocZeroed((nuint)(9 * sizeof(nint)));
         _pointerListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, nint, int, int, void>)&OnPointerEnter;
         _pointerListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, nint, void>)&OnPointerLeave;
         _pointerListener[2] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, int, int, void>)&OnPointerMotion;
         _pointerListener[3] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, uint, uint, void>)&OnPointerButton;
         _pointerListener[4] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, int, void>)&OnPointerAxis;
+        _pointerListener[5] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnPointerFrame;
+        _pointerListener[6] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, void>)&OnPointerAxisSource;
+        _pointerListener[7] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, void>)&OnPointerAxisStop;
+        _pointerListener[8] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, int, void>)&OnPointerAxisDiscrete;
 
-        _keyboardListener = (nint*)NativeMemory.AllocZeroed((nuint)(5 * sizeof(nint)));
+        _keyboardListener = (nint*)NativeMemory.AllocZeroed((nuint)(6 * sizeof(nint)));
         _keyboardListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, int, uint, void>)&OnKeyboardKeymap;
         _keyboardListener[1] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, nint, nint, void>)&OnKeyboardEnter;
         _keyboardListener[2] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, nint, void>)&OnKeyboardLeave;
         _keyboardListener[3] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, uint, uint, void>)&OnKeyboardKey;
         _keyboardListener[4] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, uint, uint, uint, uint, void>)&OnKeyboardModifiers;
+        _keyboardListener[5] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, int, int, void>)&OnKeyboardRepeatInfo;
 
         _outputListener = (nint*)NativeMemory.AllocZeroed((nuint)(6 * sizeof(nint)));
         _outputListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, int, int, int, int, int, byte*, byte*, int, void>)&OnOutputGeometry;
@@ -156,11 +163,35 @@ public sealed unsafe class WaylandApplication : Application
         {
             bool worked = ProcessDispatcherQueue(budget);
 
-            if (Display is not 0 && WaylandClient.wl_display_dispatch_pending(Display) > 0)
-                worked = true;
-
             if (Display is not 0)
+            {
+                // 先把已入队的 Wayland 事件派发掉；队列非空时 prepare_read 会失败。
+                while (WaylandClient.wl_display_prepare_read(Display) != 0)
+                {
+                    if (WaylandClient.wl_display_dispatch_pending(Display) < 0)
+                        return;
+                }
+
                 _ = WaylandClient.wl_display_flush(Display);
+
+                WaylandClient.PollFd pollFd = new()
+                {
+                    Fd = WaylandClient.wl_display_get_fd(Display),
+                    Events = PollIn,
+                };
+
+                if (WaylandClient.Poll(&pollFd, 1, worked ? 0 : 1) > 0)
+                {
+                    if (WaylandClient.wl_display_read_events(Display) < 0)
+                        return;
+                    if (WaylandClient.wl_display_dispatch_pending(Display) > 0)
+                        worked = true;
+                }
+                else
+                {
+                    WaylandClient.wl_display_cancel_read(Display);
+                }
+            }
 
             if (!worked)
                 Thread.Sleep(1);
@@ -442,7 +473,7 @@ public sealed unsafe class WaylandApplication : Application
             return;
 
         uint version = WaylandClient.wl_proxy_get_version(TextInput);
-        WaylandClient.wl_proxy_marshal_flags(TextInput, 5, null, version, 0, x, y, width, height);
+        WaylandClient.wl_proxy_marshal_flags(TextInput, 6, null, version, 0, x, y, width, height);
         WaylandClient.wl_proxy_marshal_flags(TextInput, 7, null, version, 0);
         _ = WaylandClient.wl_display_flush(Display);
     }
@@ -458,6 +489,7 @@ public sealed unsafe class WaylandApplication : Application
             WaylandInterfaces.ZwpTextInputV3,
             WaylandClient.wl_proxy_get_version(TextInputManager),
             0,
+            (nint)0,
             Seat);
         if (TextInput is not 0)
             _ = WaylandClient.wl_proxy_add_listener(TextInput, _textInputListener, GCHandle.ToIntPtr(_selfHandle));
@@ -653,13 +685,13 @@ public sealed unsafe class WaylandApplication : Application
 
         if ((capabilities & 1u) is not 0 && app.Pointer is 0)
         {
-            app.Pointer = WaylandClient.wl_proxy_marshal_flags(seat, 0, WaylandInterfaces.WlPointer, WaylandClient.wl_proxy_get_version(seat), 0);
+            app.Pointer = WaylandClient.wl_proxy_marshal_flags(seat, 0, WaylandInterfaces.WlPointer, WaylandClient.wl_proxy_get_version(seat), 0, (nint)0);
             _ = WaylandClient.wl_proxy_add_listener(app.Pointer, app._pointerListener, data);
         }
 
         if ((capabilities & 2u) is not 0 && app.Keyboard is 0)
         {
-            app.Keyboard = WaylandClient.wl_proxy_marshal_flags(seat, 1, WaylandInterfaces.WlKeyboard, WaylandClient.wl_proxy_get_version(seat), 0);
+            app.Keyboard = WaylandClient.wl_proxy_marshal_flags(seat, 1, WaylandInterfaces.WlKeyboard, WaylandClient.wl_proxy_get_version(seat), 0, (nint)0);
             _ = WaylandClient.wl_proxy_add_listener(app.Keyboard, app._keyboardListener, data);
         }
     }
@@ -724,6 +756,26 @@ public sealed unsafe class WaylandApplication : Application
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPointerFrame(nint data, nint pointer)
+    {
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPointerAxisSource(nint data, nint pointer, uint axisSource)
+    {
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPointerAxisStop(nint data, nint pointer, uint time, uint axis)
+    {
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPointerAxisDiscrete(nint data, nint pointer, uint time, uint axis, int discrete)
+    {
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnKeyboardKeymap(nint data, nint keyboard, uint format, int fd, uint size)
     {
     }
@@ -764,5 +816,10 @@ public sealed unsafe class WaylandApplication : Application
     {
         if (GCHandle.FromIntPtr(data).Target is WaylandApplication app)
             app._modifiers = WaylandInput.MapModifiers(modsDepressed);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnKeyboardRepeatInfo(nint data, nint keyboard, int rate, int delay)
+    {
     }
 }

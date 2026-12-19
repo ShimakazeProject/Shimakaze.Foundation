@@ -159,7 +159,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             return;
 
         _pendingData.Clear();
-        WaylandClient.wl_proxy_marshal_flags(_dataDevice, 1, null, WaylandClient.wl_proxy_get_version(_dataDevice), 0, 0, _application.LastSerial);
+        WaylandClient.wl_proxy_marshal_flags(_dataDevice, 1, null, WaylandClient.wl_proxy_get_version(_dataDevice), 0, (nint)0, _application.LastSerial);
         if (_currentSource is not 0)
         {
             WaylandClient.wl_proxy_destroy(_currentSource);
@@ -280,7 +280,8 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             0,
             WaylandInterfaces.WlDataSource,
             WaylandClient.wl_proxy_get_version(_application.DataDeviceManager),
-            0);
+            0,
+            (nint)0);
         if (_currentSource is 0)
             return;
 
@@ -306,6 +307,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             WaylandInterfaces.WlDataDevice,
             WaylandClient.wl_proxy_get_version(_application.DataDeviceManager),
             0,
+            (nint)0,
             _application.Seat);
         if (_dataDevice is not 0)
             _ = WaylandClient.wl_proxy_add_listener(_dataDevice, _dataDeviceListener, GCHandle.ToIntPtr(_selfHandle));
@@ -336,7 +338,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         uint version = WaylandClient.wl_proxy_get_version(id);
         WaylandClient.wl_proxy_marshal_flags(id, 0, null, version, 0, serial, UriListMimeType);
         if (version >= 3)
-            WaylandClient.wl_proxy_marshal_flags(id, 4, null, version, 0, (nint)1u, 1u);
+            WaylandClient.wl_proxy_marshal_flags(id, 4, null, version, 0, 1u, 1u);
 
         _ = WaylandClient.wl_display_flush(clipboard._application.Display);
     }
