@@ -130,7 +130,7 @@ public sealed class XdgPortalTheme : IDisposable
         }
     }
 
-    private static unsafe SystemTheme ReadColorSchemeVariant(in LibDBus.DBusMessageIter iter)
+    private static unsafe SystemTheme ReadColorSchemeVariant(in DBusMessageIter iter)
     {
         var current = iter;
         while (LibDBus.dbus_message_iter_get_arg_type(current) == LibDBus.TypeVariant)
@@ -152,7 +152,7 @@ public sealed class XdgPortalTheme : IDisposable
         };
     }
 
-    private static unsafe void AppendString(in LibDBus.DBusMessageIter iter, string value)
+    private static unsafe void AppendString(in DBusMessageIter iter, string value)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(value + "\0");
         fixed (byte* p = utf8)

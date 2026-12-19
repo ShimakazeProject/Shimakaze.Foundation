@@ -85,7 +85,7 @@ public sealed class XdgDBusLoop : IDisposable
 
         lock (_sendLock)
         {
-            _ = LibDBus.dbus_bus_request_name(Connection, name, 0, 0);
+            LibDBus.dbus_bus_request_name(Connection, name, 0, 0);
             LibDBus.dbus_connection_flush(Connection);
         }
     }

@@ -102,7 +102,7 @@ public sealed unsafe partial class WaylandWindow : Window
         {
             EnsureNotDestroyed();
             _title = value;
-            _ = WaylandClient.wl_proxy_marshal_flags(
+            WaylandClient.wl_proxy_marshal_flags(
                 _xdgToplevel,
                 2,
                 null,
@@ -226,7 +226,7 @@ public sealed unsafe partial class WaylandWindow : Window
 
             if (_xdgToplevel is not 0)
             {
-                _ = WaylandClient.wl_proxy_marshal_flags(
+                WaylandClient.wl_proxy_marshal_flags(
                     _xdgToplevel,
                     8,
                     null,
@@ -255,7 +255,7 @@ public sealed unsafe partial class WaylandWindow : Window
 
             if (_xdgToplevel is not 0)
             {
-                _ = WaylandClient.wl_proxy_marshal_flags(
+                WaylandClient.wl_proxy_marshal_flags(
                     _xdgToplevel,
                     7,
                     null,
@@ -288,9 +288,10 @@ public sealed unsafe partial class WaylandWindow : Window
             if (_xdgToplevel is not 0)
             {
                 uint version = WaylandClient.wl_proxy_get_version(_xdgToplevel);
-                _ = value
-                    ? WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 11, null, version, 0, 0)
-                    : WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 12, null, version, 0);
+                if (value)
+                    WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 11, null, version, 0, 0);
+                else
+                    WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 12, null, version, 0);
 
                 _ = WaylandClient.wl_display_flush(_app.Display);
             }
@@ -312,7 +313,7 @@ public sealed unsafe partial class WaylandWindow : Window
         {
             if (_app.Pointer is not 0)
             {
-                _ = WaylandClient.wl_proxy_marshal_flags(
+                WaylandClient.wl_proxy_marshal_flags(
                     _app.Pointer,
                     0,
                     null,
@@ -400,11 +401,11 @@ public sealed unsafe partial class WaylandWindow : Window
         }
 
         uint surfaceVersion = WaylandClient.wl_proxy_get_version(_cursorSurface);
-        _ = WaylandClient.wl_proxy_marshal_flags(_cursorSurface, 1, null, surfaceVersion, 0, _cursorBuffer, 0, 0);
-        _ = WaylandClient.wl_proxy_marshal_flags(_cursorSurface, 2, null, surfaceVersion, 0, 0, 0, width, height);
-        _ = WaylandClient.wl_proxy_marshal_flags(_cursorSurface, 6, null, surfaceVersion, 0);
+        WaylandClient.wl_proxy_marshal_flags(_cursorSurface, 1, null, surfaceVersion, 0, _cursorBuffer, 0, 0);
+        WaylandClient.wl_proxy_marshal_flags(_cursorSurface, 2, null, surfaceVersion, 0, 0, 0, width, height);
+        WaylandClient.wl_proxy_marshal_flags(_cursorSurface, 6, null, surfaceVersion, 0);
 
-        _ = WaylandClient.wl_proxy_marshal_flags(
+        WaylandClient.wl_proxy_marshal_flags(
             _app.Pointer,
             0,
             null,
@@ -456,7 +457,7 @@ public sealed unsafe partial class WaylandWindow : Window
     {
         EnsureNotDestroyed();
         _isVisible = false;
-        _ = WaylandClient.wl_proxy_marshal_flags(_surface, 1, null, WaylandClient.wl_proxy_get_version(_surface), 0, 0);
+        WaylandClient.wl_proxy_marshal_flags(_surface, 1, null, WaylandClient.wl_proxy_get_version(_surface), 0, 0);
         CommitSurface();
     }
 
@@ -464,7 +465,7 @@ public sealed unsafe partial class WaylandWindow : Window
     public override void Minimize()
     {
         EnsureNotDestroyed();
-        _ = WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 13, null, WaylandClient.wl_proxy_get_version(_xdgToplevel), 0);
+        WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 13, null, WaylandClient.wl_proxy_get_version(_xdgToplevel), 0);
         SetState(WindowState.Minimized);
     }
 
@@ -472,7 +473,7 @@ public sealed unsafe partial class WaylandWindow : Window
     public override void Maximize()
     {
         EnsureNotDestroyed();
-        _ = WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 9, null, WaylandClient.wl_proxy_get_version(_xdgToplevel), 0, 0);
+        WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 9, null, WaylandClient.wl_proxy_get_version(_xdgToplevel), 0, 0);
         SetState(WindowState.Maximized);
     }
 
@@ -481,7 +482,7 @@ public sealed unsafe partial class WaylandWindow : Window
     {
         EnsureNotDestroyed();
         if (_state is WindowState.Maximized)
-            _ = WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 10, null, WaylandClient.wl_proxy_get_version(_xdgToplevel), 0);
+            WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 10, null, WaylandClient.wl_proxy_get_version(_xdgToplevel), 0);
 
         SetState(WindowState.Normal);
     }
@@ -505,20 +506,20 @@ public sealed unsafe partial class WaylandWindow : Window
 
         if (_xdgToplevel is not 0)
         {
-            _ = WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 0, null, WaylandClient.wl_proxy_get_version(_xdgToplevel), WaylandClient.WlMarshalFlagDestroy);
+            WaylandClient.wl_proxy_marshal_flags(_xdgToplevel, 0, null, WaylandClient.wl_proxy_get_version(_xdgToplevel), WaylandClient.WlMarshalFlagDestroy);
             _xdgToplevel = 0;
         }
 
         if (_xdgSurface is not 0)
         {
-            _ = WaylandClient.wl_proxy_marshal_flags(_xdgSurface, 0, null, WaylandClient.wl_proxy_get_version(_xdgSurface), WaylandClient.WlMarshalFlagDestroy);
+            WaylandClient.wl_proxy_marshal_flags(_xdgSurface, 0, null, WaylandClient.wl_proxy_get_version(_xdgSurface), WaylandClient.WlMarshalFlagDestroy);
             _xdgSurface = 0;
         }
 
         if (_surface is not 0)
         {
             _app.Windows.TryRemove(_surface, out _);
-            _ = WaylandClient.wl_proxy_marshal_flags(_surface, 0, null, WaylandClient.wl_proxy_get_version(_surface), WaylandClient.WlMarshalFlagDestroy);
+            WaylandClient.wl_proxy_marshal_flags(_surface, 0, null, WaylandClient.wl_proxy_get_version(_surface), WaylandClient.WlMarshalFlagDestroy);
             _surface = 0;
             _isVisible = false;
             OnClosed(EventArgs.Empty);
@@ -571,7 +572,7 @@ public sealed unsafe partial class WaylandWindow : Window
 
     private void CommitSurface()
     {
-        _ = WaylandClient.wl_proxy_marshal_flags(_surface, 6, null, WaylandClient.wl_proxy_get_version(_surface), 0);
+        WaylandClient.wl_proxy_marshal_flags(_surface, 6, null, WaylandClient.wl_proxy_get_version(_surface), 0);
         _ = WaylandClient.wl_display_flush(_app.Display);
     }
 

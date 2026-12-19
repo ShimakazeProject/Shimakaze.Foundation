@@ -169,7 +169,7 @@ public sealed unsafe class XWindow : Window
             EnsureNotDestroyed();
 
             nuint motifHintsAtom = X11.XInternAtom(_app.Display, "_MOTIF_WM_HINTS", false);
-            X11.MotifWmHints hints = new()
+            MotifWmHints hints = new()
             {
                 Flags = 2, // MWM_HINTS_DECORATIONS
                 Decorations = value ? 0u : 1u
@@ -331,7 +331,7 @@ public sealed unsafe class XWindow : Window
         {
             EnsureNotDestroyed();
             string title = value ?? string.Empty;
-            _ = X11.XStoreName(_app.Display, _window, title);
+            X11.XStoreName(_app.Display, _window, title);
 
             nuint netWmName = X11.XInternAtom(_app.Display, "_NET_WM_NAME", false);
             nuint utf8String = X11.XInternAtom(_app.Display, "UTF8_STRING", false);
@@ -359,7 +359,7 @@ public sealed unsafe class XWindow : Window
         get
         {
             EnsureNotDestroyed();
-            _ = X11.XGetWindowAttributes(_app.Display, _window, out var attrs);
+            X11.XGetWindowAttributes(_app.Display, _window, out var attrs);
             return new(attrs.X, attrs.Y);
         }
         set
@@ -376,7 +376,7 @@ public sealed unsafe class XWindow : Window
         get
         {
             EnsureNotDestroyed();
-            _ = X11.XGetWindowAttributes(_app.Display, _window, out var attrs);
+            X11.XGetWindowAttributes(_app.Display, _window, out var attrs);
             return new(attrs.Width, attrs.Height);
         }
         set
@@ -475,19 +475,19 @@ public sealed unsafe class XWindow : Window
             Dispose();
     }
 
-    internal void ProcessEvent(in X11.XEvent xevent)
+    internal void ProcessEvent(in XEvent xevent)
     {
         switch (xevent.Type)
         {
-            case X11.XEventType.MapNotify:
+            case XEventType.MapNotify:
                 _isVisible = true;
                 break;
 
-            case X11.XEventType.UnmapNotify:
+            case XEventType.UnmapNotify:
                 _isVisible = false;
                 break;
 
-            case X11.XEventType.ConfigureNotify:
+            case XEventType.ConfigureNotify:
                 Point location = new(xevent.Configure.X, xevent.Configure.Y);
                 if (location != _lastLocation)
                 {
@@ -503,16 +503,16 @@ public sealed unsafe class XWindow : Window
                 }
                 break;
 
-            case X11.XEventType.ClientMessage:
+            case XEventType.ClientMessage:
                 HandleClientMessage(in xevent.ClientMessageEvent);
                 break;
 
-            case X11.XEventType.SelectionNotify:
+            case XEventType.SelectionNotify:
                 if (xevent.Selection.Selection == _xdndSelection)
                     HandleXdndSelectionNotify(in xevent.Selection);
                 break;
 
-            case X11.XEventType.KeyPress:
+            case XEventType.KeyPress:
                 {
                     var keyEvent = xevent.Key;
                     bool isRepeat = _pendingRepeatKeycode == keyEvent.Keycode && _pendingRepeatTime == keyEvent.Time;
@@ -543,13 +543,13 @@ public sealed unsafe class XWindow : Window
                     break;
                 }
 
-            case X11.XEventType.KeyRelease:
+            case XEventType.KeyRelease:
                 {
                     var keyEvent = xevent.Key;
                     if (X11.XPending(_app.Display) > 0)
                     {
-                        _ = X11.XPeekEvent(_app.Display, out var next);
-                        if (next.Type is X11.XEventType.KeyPress
+                        X11.XPeekEvent(_app.Display, out var next);
+                        if (next.Type is XEventType.KeyPress
                             && next.Key.Keycode == keyEvent.Keycode
                             && next.Key.Time == keyEvent.Time)
                         {
@@ -568,7 +568,7 @@ public sealed unsafe class XWindow : Window
                     break;
                 }
 
-            case X11.XEventType.ButtonPress:
+            case XEventType.ButtonPress:
                 {
                     var btn = xevent.Button;
                     Point pos = new(btn.X, btn.Y);
@@ -586,7 +586,7 @@ public sealed unsafe class XWindow : Window
                     break;
                 }
 
-            case X11.XEventType.ButtonRelease:
+            case XEventType.ButtonRelease:
                 {
                     var btn = xevent.Button;
                     if (btn.Button is >= 4 and <= 7)
@@ -596,19 +596,19 @@ public sealed unsafe class XWindow : Window
                     break;
                 }
 
-            case X11.XEventType.MotionNotify:
+            case XEventType.MotionNotify:
                 OnMouseMove(new(new(xevent.Motion.X, xevent.Motion.Y), XInput.MapModifiers(xevent.Motion.State)));
                 break;
 
-            case X11.XEventType.EnterNotify:
+            case XEventType.EnterNotify:
                 OnMouseEnter(EventArgs.Empty);
                 break;
 
-            case X11.XEventType.LeaveNotify:
+            case XEventType.LeaveNotify:
                 OnMouseLeave(EventArgs.Empty);
                 break;
 
-            case X11.XEventType.FocusIn:
+            case XEventType.FocusIn:
                 if (_isImeEnabled)
                 {
                     if (_dbusIme is not null)
@@ -619,7 +619,7 @@ public sealed unsafe class XWindow : Window
                 OnGotFocus(EventArgs.Empty);
                 break;
 
-            case X11.XEventType.FocusOut:
+            case XEventType.FocusOut:
                 if (_dbusIme is not null)
                     _dbusIme.FocusOut();
                 else if (_xic is not 0)
@@ -627,18 +627,18 @@ public sealed unsafe class XWindow : Window
                 OnLostFocus(EventArgs.Empty);
                 break;
 
-            case X11.XEventType.PropertyNotify:
+            case XEventType.PropertyNotify:
                 if (xevent.Property.Atom == _wmStateAtom)
                     UpdateStateFromWmState();
                 break;
 
-            case X11.XEventType.DestroyNotify:
+            case XEventType.DestroyNotify:
                 _app.Windows.TryRemove(_window, out _);
                 _window = 0;
                 _isVisible = false;
                 OnClosed(EventArgs.Empty);
                 break;
-            case X11.XEventType.SelectionRequest:
+            case XEventType.SelectionRequest:
             default:
                 break;
         }
@@ -746,12 +746,12 @@ public sealed unsafe class XWindow : Window
         nuint atom1 = X11.XInternAtom(_app.Display, atom1Name, false);
         nuint atom2 = X11.XInternAtom(_app.Display, atom2Name, false);
 
-        X11.XEvent xevent = new()
+        XEvent xevent = new()
         {
-            Type = X11.XEventType.ClientMessage,
+            Type = XEventType.ClientMessage,
             ClientMessageEvent = new()
             {
-                Type = (int)X11.XEventType.ClientMessage,
+                Type = (int)XEventType.ClientMessage,
                 Display = _app.Display,
                 Window = _window,
                 MessageType = wmState,
@@ -765,11 +765,11 @@ public sealed unsafe class XWindow : Window
 
         int screen = X11.XDefaultScreen(_app.Display);
         nuint root = X11.XRootWindow(_app.Display, screen);
-        _ = X11.XSendEvent(_app.Display, root, false, (1L << 20) | (1L << 19), ref xevent);
+        X11.XSendEvent(_app.Display, root, false, (1L << 20) | (1L << 19), ref xevent);
         _ = X11.XFlush(_app.Display);
     }
 
-    private void HandleClientMessage(in X11.XClientMessageEvent message)
+    private void HandleClientMessage(in XClientMessageEvent message)
     {
         if ((nuint)message.Data0 == _wmDeleteWindow)
         {
@@ -804,12 +804,12 @@ public sealed unsafe class XWindow : Window
         }
     }
 
-    private void HandleXdndSelectionNotify(in X11.XSelectionEvent selection)
+    private void HandleXdndSelectionNotify(in XSelectionEvent selection)
     {
         bool accepted = false;
         if (selection.Property is not 0)
         {
-            _ = X11.XGetWindowProperty(
+            X11.XGetWindowProperty(
                 _app.Display,
                 _window,
                 selection.Property,
@@ -878,12 +878,12 @@ public sealed unsafe class XWindow : Window
         nint data3,
         nint data4)
     {
-        X11.XEvent xevent = new()
+        XEvent xevent = new()
         {
-            Type = X11.XEventType.ClientMessage,
+            Type = XEventType.ClientMessage,
             ClientMessageEvent = new()
             {
-                Type = (int)X11.XEventType.ClientMessage,
+                Type = (int)XEventType.ClientMessage,
                 Display = _app.Display,
                 Window = targetWindow,
                 MessageType = messageType,
@@ -896,14 +896,14 @@ public sealed unsafe class XWindow : Window
             },
         };
 
-        _ = X11.XSendEvent(_app.Display, targetWindow, false, 0, ref xevent);
+        X11.XSendEvent(_app.Display, targetWindow, false, 0, ref xevent);
         _ = X11.XFlush(_app.Display);
     }
 
     private void UpdateSizeHints()
     {
         EnsureNotDestroyed();
-        X11.XSizeHints hints = default;
+        XSizeHints hints = default;
         if (_minSize.Width > 0 || _minSize.Height > 0)
         {
             hints.Flags |= X11.PMinSize;
@@ -1040,7 +1040,7 @@ public sealed unsafe class XWindow : Window
         if (_xic is 0)
             return;
 
-        X11.XPoint spot = new()
+        XPoint spot = new()
         {
             X = (short)position.X,
             Y = (short)position.Y
@@ -1048,7 +1048,7 @@ public sealed unsafe class XWindow : Window
         nint list = X11.XVaCreateNestedList(0, "spotLocation", ref spot, 0);
         if (list is not 0)
         {
-            _ = X11.XSetICValues(_xic, "preeditAttributes", list, 0);
+            X11.XSetICValues(_xic, "preeditAttributes", list, 0);
             _ = X11.XFree(list);
         }
     }

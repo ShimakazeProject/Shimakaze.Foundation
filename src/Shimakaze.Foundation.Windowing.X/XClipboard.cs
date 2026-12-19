@@ -171,18 +171,18 @@ internal sealed unsafe class XClipboard : IClipboard, IDisposable
     /// <param name="request">
     /// X11 选区请求事件数据。
     /// </param>
-    internal void ProcessSelectionRequest(in X11.XSelectionRequestEvent request)
+    internal void ProcessSelectionRequest(in XSelectionRequestEvent request)
     {
         nint display = _application.Display;
         if (display is 0)
             return;
 
         nuint property = request.Property is not 0 ? request.Property : request.Target;
-        X11.XEvent notify = new()
+        XEvent notify = new()
         {
-            Selection = new X11.XSelectionEvent
+            Selection = new XSelectionEvent
             {
-                Type = (int)X11.XEventType.SelectionNotify,
+                Type = (int)XEventType.SelectionNotify,
                 SendEvent = 1,
                 Display = request.Display,
                 Requestor = request.Requestor,
@@ -230,7 +230,7 @@ internal sealed unsafe class XClipboard : IClipboard, IDisposable
             notify.Selection.Property = property;
         }
 
-        _ = X11.XSendEvent(display, request.Requestor, false, 0, ref notify);
+        X11.XSendEvent(display, request.Requestor, false, 0, ref notify);
         _ = X11.XFlush(display);
     }
 
@@ -249,11 +249,11 @@ internal sealed unsafe class XClipboard : IClipboard, IDisposable
         _ = X11.XConvertSelection(display, _clipboardAtom, targetAtom, _propertyAtom, _helperWindow, 0);
         _ = X11.XFlush(display);
 
-        X11.XEvent ev = default;
+        XEvent ev = default;
         bool received = false;
         for (int i = 0; i < 500; i++)
         {
-            if (X11.XCheckTypedWindowEvent(display, _helperWindow, (int)X11.XEventType.SelectionNotify, out ev))
+            if (X11.XCheckTypedWindowEvent(display, _helperWindow, (int)XEventType.SelectionNotify, out ev))
             {
                 received = true;
                 break;
@@ -265,7 +265,7 @@ internal sealed unsafe class XClipboard : IClipboard, IDisposable
         if (!received || ev.Selection.Property is 0)
             return null;
 
-        _ = X11.XGetWindowProperty(
+        X11.XGetWindowProperty(
             display,
             _helperWindow,
             ev.Selection.Property,

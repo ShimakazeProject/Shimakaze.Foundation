@@ -63,8 +63,8 @@ public sealed class XApplication : Application
             throw new InvalidOperationException("无法连接到 X11 显示服务器。");
 
         _clipboard = new(this);
-        _ = X11.setlocale(0, string.Empty);
-        _ = X11.XSetLocaleModifiers(string.Empty);
+        X11.setlocale(0, string.Empty);
+        X11.XSetLocaleModifiers(string.Empty);
         InputMethod = X11.XOpenIM(Display, 0, 0, 0);
         _themeMonitor = new(theme => OnSystemThemeChanged(new(theme)));
     }
@@ -100,16 +100,16 @@ public sealed class XApplication : Application
             if (Display is not 0 && X11.XPending(Display) > 0)
             {
                 worked = true;
-                _ = X11.XNextEvent(Display, out var xevent);
+                X11.XNextEvent(Display, out var xevent);
                 bool imeEnabled = !Windows.TryGetValue(xevent.Any.Window, out var imeWindow) || imeWindow.IsImeEnabled;
                 if (imeEnabled && X11.XFilterEvent(ref xevent, 0))
                     continue;
 
-                if (xevent.Type is X11.XEventType.SelectionRequest)
+                if (xevent.Type is XEventType.SelectionRequest)
                 {
                     _clipboard.ProcessSelectionRequest(in xevent.SelectionRequest);
                 }
-                else if (xevent.Type is X11.XEventType.KeyPress
+                else if (xevent.Type is XEventType.KeyPress
                     && xevent.Any.Window == X11.XDefaultRootWindow(Display))
                 {
                     HandleRootKeyPress(in xevent.Key);
@@ -205,10 +205,10 @@ public sealed class XApplication : Application
         nuint root = X11.XDefaultRootWindow(Display);
         const uint lockMask = 1u << 1; // CapsLock
         const uint mod2Mask = 1u << 4; // NumLock
-        _ = X11.XGrabKey(Display, keycode, xMods, root, true, 1, 1);
-        _ = X11.XGrabKey(Display, keycode, xMods | lockMask, root, true, 1, 1);
-        _ = X11.XGrabKey(Display, keycode, xMods | mod2Mask, root, true, 1, 1);
-        _ = X11.XGrabKey(Display, keycode, xMods | lockMask | mod2Mask, root, true, 1, 1);
+        X11.XGrabKey(Display, keycode, xMods, root, true, 1, 1);
+        X11.XGrabKey(Display, keycode, xMods | lockMask, root, true, 1, 1);
+        X11.XGrabKey(Display, keycode, xMods | mod2Mask, root, true, 1, 1);
+        X11.XGrabKey(Display, keycode, xMods | lockMask | mod2Mask, root, true, 1, 1);
         _ = X11.XFlush(Display);
         _hotkeys[id] = (keycode, xMods, key, modifiers);
         return true;
@@ -260,7 +260,7 @@ public sealed class XApplication : Application
         base.Dispose(disposing);
     }
 
-    private void HandleRootKeyPress(in X11.XKeyEvent keyEvent)
+    private void HandleRootKeyPress(in XKeyEvent keyEvent)
     {
         uint state = keyEvent.State & 0x4Du;
         foreach (var (id, entry) in _hotkeys)

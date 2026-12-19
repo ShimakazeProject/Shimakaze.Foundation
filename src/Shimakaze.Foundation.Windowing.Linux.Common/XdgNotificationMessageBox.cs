@@ -193,7 +193,7 @@ public sealed partial class XdgNotificationMessageBox : IMessageBox
         return true;
     }
 
-    private static unsafe void AppendString(in LibDBus.DBusMessageIter iter, string value)
+    private static unsafe void AppendString(in DBusMessageIter iter, string value)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(value + "\0");
         fixed (byte* p = utf8)

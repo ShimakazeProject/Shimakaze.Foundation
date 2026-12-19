@@ -260,7 +260,7 @@ public sealed unsafe partial class XdgTrayIcon : ITrayIcon
         }
     }
 
-    private void AppendDictEntry(in LibDBus.DBusMessageIter dict, string propName)
+    private void AppendDictEntry(in DBusMessageIter dict, string propName)
     {
         LibDBus.dbus_message_iter_open_container(dict, LibDBus.TypeDictEntry, null, out var entry);
         AppendString(entry, propName);
@@ -268,9 +268,9 @@ public sealed unsafe partial class XdgTrayIcon : ITrayIcon
         LibDBus.dbus_message_iter_close_container(dict, entry);
     }
 
-    private void AppendPropertyVariant(in LibDBus.DBusMessageIter iter, string? propName)
+    private void AppendPropertyVariant(in DBusMessageIter iter, string? propName)
     {
-        LibDBus.DBusMessageIter variant;
+        DBusMessageIter variant;
         switch (propName)
         {
             case "Category":
@@ -353,7 +353,7 @@ public sealed unsafe partial class XdgTrayIcon : ITrayIcon
         }
     }
 
-    private static void AppendString(in LibDBus.DBusMessageIter iter, string value)
+    private static void AppendString(in DBusMessageIter iter, string value)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(value + "\0");
         fixed (byte* p = utf8)

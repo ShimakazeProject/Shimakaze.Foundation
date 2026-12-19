@@ -299,7 +299,7 @@ public sealed class XdgInputContext : IDisposable
         });
     }
 
-    private static void AppendPair(in LibDBus.DBusMessageIter arr, string key, string value)
+    private static void AppendPair(in DBusMessageIter arr, string key, string value)
     {
         LibDBus.dbus_message_iter_open_container(arr, LibDBus.TypeStruct, null, out var st);
         AppendString(st, key);
@@ -307,7 +307,7 @@ public sealed class XdgInputContext : IDisposable
         LibDBus.dbus_message_iter_close_container(arr, st);
     }
 
-    private static unsafe void AppendString(in LibDBus.DBusMessageIter iter, string value)
+    private static unsafe void AppendString(in DBusMessageIter iter, string value)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(value + "\0");
         fixed (byte* p = utf8)

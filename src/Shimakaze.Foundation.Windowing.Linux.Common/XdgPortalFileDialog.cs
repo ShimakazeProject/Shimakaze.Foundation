@@ -190,7 +190,7 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
         return Marshal.PtrToStringUTF8(ptr);
     }
 
-    private static unsafe void AppendString(in LibDBus.DBusMessageIter iter, string value)
+    private static unsafe void AppendString(in DBusMessageIter iter, string value)
     {
         byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(value + "\0");
         fixed (byte* p = utf8)
@@ -200,7 +200,7 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
         }
     }
 
-    private static void AppendDictString(in LibDBus.DBusMessageIter dict, string key, string value)
+    private static void AppendDictString(in DBusMessageIter dict, string key, string value)
     {
         LibDBus.dbus_message_iter_open_container(dict, LibDBus.TypeDictEntry, null, out var entry);
         AppendString(entry, key);
@@ -210,7 +210,7 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
         LibDBus.dbus_message_iter_close_container(dict, entry);
     }
 
-    private static unsafe void AppendDictBool(in LibDBus.DBusMessageIter dict, string key, bool value)
+    private static unsafe void AppendDictBool(in DBusMessageIter dict, string key, bool value)
     {
         LibDBus.dbus_message_iter_open_container(dict, LibDBus.TypeDictEntry, null, out var entry);
         AppendString(entry, key);

@@ -410,7 +410,7 @@ public sealed unsafe class WaylandApplication : Application
             nint handle = app._outputOrder[i];
             if (app._outputs.TryGetValue(handle, out var state) && state.GlobalName == name)
             {
-                _ = app._outputs.Remove(handle);
+                app._outputs.Remove(handle);
                 app._outputOrder.RemoveAt(i);
                 WaylandClient.wl_proxy_destroy(handle);
             }
@@ -423,8 +423,8 @@ public sealed unsafe class WaylandApplication : Application
             return;
 
         uint version = WaylandClient.wl_proxy_get_version(TextInput);
-        _ = WaylandClient.wl_proxy_marshal_flags(TextInput, enabled ? 1u : 2u, null, version, 0);
-        _ = WaylandClient.wl_proxy_marshal_flags(TextInput, 7, null, version, 0);
+        WaylandClient.wl_proxy_marshal_flags(TextInput, enabled ? 1u : 2u, null, version, 0);
+        WaylandClient.wl_proxy_marshal_flags(TextInput, 7, null, version, 0);
         _ = WaylandClient.wl_display_flush(Display);
     }
 
@@ -434,8 +434,8 @@ public sealed unsafe class WaylandApplication : Application
             return;
 
         uint version = WaylandClient.wl_proxy_get_version(TextInput);
-        _ = WaylandClient.wl_proxy_marshal_flags(TextInput, 5, null, version, 0, x, y, width, height);
-        _ = WaylandClient.wl_proxy_marshal_flags(TextInput, 7, null, version, 0);
+        WaylandClient.wl_proxy_marshal_flags(TextInput, 5, null, version, 0, x, y, width, height);
+        WaylandClient.wl_proxy_marshal_flags(TextInput, 7, null, version, 0);
         _ = WaylandClient.wl_display_flush(Display);
     }
 
@@ -466,8 +466,8 @@ public sealed unsafe class WaylandApplication : Application
 
         app._imeWindow = window;
         uint version = WaylandClient.wl_proxy_get_version(textInput);
-        _ = WaylandClient.wl_proxy_marshal_flags(textInput, 1, null, version, 0);
-        _ = WaylandClient.wl_proxy_marshal_flags(textInput, 7, null, version, 0);
+        WaylandClient.wl_proxy_marshal_flags(textInput, 1, null, version, 0);
+        WaylandClient.wl_proxy_marshal_flags(textInput, 7, null, version, 0);
         _ = WaylandClient.wl_display_flush(app.Display);
     }
 
@@ -485,8 +485,8 @@ public sealed unsafe class WaylandApplication : Application
 
         app._imeWindow = null;
         uint version = WaylandClient.wl_proxy_get_version(textInput);
-        _ = WaylandClient.wl_proxy_marshal_flags(textInput, 2, null, version, 0);
-        _ = WaylandClient.wl_proxy_marshal_flags(textInput, 7, null, version, 0);
+        WaylandClient.wl_proxy_marshal_flags(textInput, 2, null, version, 0);
+        WaylandClient.wl_proxy_marshal_flags(textInput, 7, null, version, 0);
         _ = WaylandClient.wl_display_flush(app.Display);
     }
 
@@ -635,7 +635,7 @@ public sealed unsafe class WaylandApplication : Application
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnXdgWmBasePing(nint data, nint xdgWmBase, uint serial)
-        => _ = WaylandClient.wl_proxy_marshal_flags(xdgWmBase, 3, null, WaylandClient.wl_proxy_get_version(xdgWmBase), 0, serial);
+        => WaylandClient.wl_proxy_marshal_flags(xdgWmBase, 3, null, WaylandClient.wl_proxy_get_version(xdgWmBase), 0, serial);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnSeatCapabilities(nint data, nint seat, uint capabilities)

@@ -13,7 +13,7 @@ public sealed unsafe partial class WaylandWindow
         if (GCHandle.FromIntPtr(data).Target is not WaylandWindow window)
             return;
 
-        _ = WaylandClient.wl_proxy_marshal_flags(xdgSurface, 4, null, WaylandClient.wl_proxy_get_version(xdgSurface), 0, serial);
+        WaylandClient.wl_proxy_marshal_flags(xdgSurface, 4, null, WaylandClient.wl_proxy_get_version(xdgSurface), 0, serial);
         window.CommitSurface();
     }
 

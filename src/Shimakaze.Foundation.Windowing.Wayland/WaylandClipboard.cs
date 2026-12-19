@@ -160,7 +160,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             return;
 
         _pendingData.Clear();
-        _ = WaylandClient.wl_proxy_marshal_flags(_dataDevice, 1, null, WaylandClient.wl_proxy_get_version(_dataDevice), 0, 0, _application.LastSerial);
+        WaylandClient.wl_proxy_marshal_flags(_dataDevice, 1, null, WaylandClient.wl_proxy_get_version(_dataDevice), 0, 0, _application.LastSerial);
         if (_currentSource is not 0)
         {
             WaylandClient.wl_proxy_destroy(_currentSource);
@@ -231,7 +231,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         if (pipe(fds) is not 0)
             return null;
 
-        _ = WaylandClient.wl_proxy_marshal_flags(
+        WaylandClient.wl_proxy_marshal_flags(
             offer,
             1,
             null,
@@ -287,9 +287,9 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 
         _ = WaylandClient.wl_proxy_add_listener(_currentSource, _dataSourceListener, GCHandle.ToIntPtr(_selfHandle));
         foreach ((string mimeType, _) in offers)
-            _ = WaylandClient.wl_proxy_marshal_flags(_currentSource, 0, null, WaylandClient.wl_proxy_get_version(_currentSource), 0, mimeType);
+            WaylandClient.wl_proxy_marshal_flags(_currentSource, 0, null, WaylandClient.wl_proxy_get_version(_currentSource), 0, mimeType);
 
-        _ = WaylandClient.wl_proxy_marshal_flags(_dataDevice, 1, null, WaylandClient.wl_proxy_get_version(_dataDevice), 0, _currentSource, _application.LastSerial);
+        WaylandClient.wl_proxy_marshal_flags(_dataDevice, 1, null, WaylandClient.wl_proxy_get_version(_dataDevice), 0, _currentSource, _application.LastSerial);
         _ = WaylandClient.wl_display_flush(_application.Display);
     }
 
@@ -335,9 +335,9 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
             return;
 
         uint version = WaylandClient.wl_proxy_get_version(id);
-        _ = WaylandClient.wl_proxy_marshal_flags(id, 0, null, version, 0, serial, UriListMimeType);
+        WaylandClient.wl_proxy_marshal_flags(id, 0, null, version, 0, serial, UriListMimeType);
         if (version >= 3)
-            _ = WaylandClient.wl_proxy_marshal_flags(id, 4, null, version, 0, (nint)1u, 1u);
+            WaylandClient.wl_proxy_marshal_flags(id, 4, null, version, 0, (nint)1u, 1u);
 
         _ = WaylandClient.wl_display_flush(clipboard._application.Display);
     }
@@ -350,7 +350,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 
         if (clipboard._dndOffer is not 0 && clipboard._dndOffer != clipboard._currentOffer)
         {
-            _ = clipboard._offerMimeTypes.Remove(clipboard._dndOffer);
+            clipboard._offerMimeTypes.Remove(clipboard._dndOffer);
             WaylandClient.wl_proxy_destroy(clipboard._dndOffer);
         }
 
@@ -378,7 +378,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         uint version = WaylandClient.wl_proxy_get_version(clipboard._dndOffer);
         if (version >= 3)
         {
-            _ = WaylandClient.wl_proxy_marshal_flags(clipboard._dndOffer, 3, null, version, 0);
+            WaylandClient.wl_proxy_marshal_flags(clipboard._dndOffer, 3, null, version, 0);
             _ = WaylandClient.wl_display_flush(clipboard._application.Display);
         }
 
@@ -417,7 +417,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 
         if (clipboard._currentOffer is not 0 && clipboard._currentOffer != id)
         {
-            _ = clipboard._offerMimeTypes.Remove(clipboard._currentOffer);
+            clipboard._offerMimeTypes.Remove(clipboard._currentOffer);
             WaylandClient.wl_proxy_destroy(clipboard._currentOffer);
         }
 
@@ -432,7 +432,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 
         string? mime = Marshal.PtrToStringUTF8((nint)mimeType);
         if (mime is not null && clipboard._offerMimeTypes.TryGetValue(offer, out var mimeTypes))
-            _ = mimeTypes.Add(mime);
+            mimeTypes.Add(mime);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
