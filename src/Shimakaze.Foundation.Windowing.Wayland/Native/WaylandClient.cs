@@ -94,6 +94,9 @@ internal static unsafe partial class WaylandClient
     [LibraryImport(WaylandLib)]
     internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, uint arg0, uint arg1);
 
+    [LibraryImport(WaylandLib)]
+    internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, nint arg0, uint arg1, uint arg2);
+
     [StructLayout(LayoutKind.Sequential)]
     internal struct PollFd
     {

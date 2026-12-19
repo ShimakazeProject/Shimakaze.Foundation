@@ -781,6 +781,7 @@ public sealed unsafe class WaylandApplication : Application
         if (app.Windows.TryGetValue(surface, out var window) && app._pointerWindow == window)
         {
             app._pointerWindow = null;
+            window.ClearClientSideHover();
             window.RaiseMouseLeave();
         }
     }
@@ -792,6 +793,7 @@ public sealed unsafe class WaylandApplication : Application
             return;
 
         app._pointerPosition = new(sx >> 8, sy >> 8);
+        app._pointerWindow.UpdateClientSideHover(app._pointerPosition);
         app._pointerWindow.RaiseMouseMove(new(app._pointerPosition, app._modifiers));
     }
 
@@ -804,9 +806,14 @@ public sealed unsafe class WaylandApplication : Application
         app.LastSerial = serial;
         var mapped = WaylandInput.MapMouseButton(button);
         if (state is 1)
-            app._pointerWindow.RaiseMouseDown(new(mapped, app._pointerPosition, app._modifiers));
+        {
+            if (!app._pointerWindow.HandleClientSidePointerButton(mapped, app._pointerPosition, serial))
+                app._pointerWindow.RaiseMouseDown(new(mapped, app._pointerPosition, app._modifiers));
+        }
         else
+        {
             app._pointerWindow.RaiseMouseUp(new(mapped, app._pointerPosition, app._modifiers));
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
