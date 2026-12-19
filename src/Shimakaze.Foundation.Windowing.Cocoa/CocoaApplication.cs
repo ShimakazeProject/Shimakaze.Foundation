@@ -576,7 +576,7 @@ public sealed unsafe partial class CocoaApplication : Application
 
         int status = GetEventParameter(
             theEvent,
-            0x686B6964, // kEventParamDirectObject ('hkid')
+            0x2D2D2D2D, // kEventParamDirectObject ('----')
             0x686B6964, // typeEventHotKeyID ('hkid')
             0,
             (uint)Unsafe.SizeOf<EventHotKeyID>(),
@@ -584,6 +584,7 @@ public sealed unsafe partial class CocoaApplication : Application
             out var hotKeyId);
 
         if (status is 0
+            && hotKeyId.Signature == HotKeySignature
             && app._hotkeys.ContainsKey((int)hotKeyId.Id))
         {
             app.RaiseHotkey((int)hotKeyId.Id);
