@@ -24,6 +24,32 @@ public sealed unsafe partial class WaylandWindow
         if (GCHandle.FromIntPtr(data).Target is not WaylandWindow window)
             return;
 
+        bool maximized = false;
+        bool fullscreen = false;
+        if (states is not 0)
+        {
+            WlArray* array = (WlArray*)states;
+            if (array->Data is not 0)
+            {
+                uint* values = (uint*)array->Data;
+                int count = (int)(array->Size / sizeof(uint));
+                for (int i = 0; i < count; i++)
+                {
+                    switch (values[i])
+                    {
+                        case 0: // maximized
+                            maximized = true;
+                            break;
+                        case 1: // fullscreen
+                            fullscreen = true;
+                            break;
+                    }
+                }
+            }
+        }
+
+        window.ApplyConfigureStates(maximized, fullscreen);
+
         if (width > 0 && height > 0)
         {
             window._inConfigure = true;

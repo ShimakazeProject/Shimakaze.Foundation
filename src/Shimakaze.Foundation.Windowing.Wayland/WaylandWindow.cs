@@ -832,6 +832,15 @@ public sealed unsafe partial class WaylandWindow : Window
         OnStateChanged(new(newState));
     }
 
+    private void ApplyConfigureStates(bool maximized, bool fullscreen)
+    {
+        _isFullscreen = fullscreen;
+        if (maximized)
+            SetState(WindowState.Maximized);
+        else if (_state is WindowState.Maximized)
+            SetState(WindowState.Normal);
+    }
+
     internal void RaiseKeyDown(KeyEventArgs e) => OnKeyDown(e);
     internal void RaiseKeyUp(KeyEventArgs e) => OnKeyUp(e);
     internal void RaiseMouseDown(MouseButtonEventArgs e) => OnMouseDown(e);

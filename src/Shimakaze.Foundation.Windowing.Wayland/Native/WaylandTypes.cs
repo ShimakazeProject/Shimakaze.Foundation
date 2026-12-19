@@ -20,3 +20,11 @@ internal unsafe struct WlInterface
     public int EventCount;
     public WlMessage* Events;
 }
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct WlArray
+{
+    public nuint Size;
+    public nuint Alloc;
+    public nint Data;
+}
