@@ -21,6 +21,9 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     private const string HtmlMimeType = "text/html";
     private const string PngMimeType = "image/png";
     private const string UriListMimeType = "text/uri-list";
+    private const short PollIn = 0x0001;
+    private const short PollHup = 0x0010;
+    private const short PollErr = 0x0008;
 
     private readonly WaylandApplication _application;
     private readonly GCHandle _selfHandle;
@@ -250,7 +253,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         byte[] buffer = new byte[4096];
         fixed (byte* ptr = buffer)
         {
-            while (true)
+            while (WaitForData(fds[0]))
             {
                 nint bytesRead = read(fds[0], ptr, (nuint)buffer.Length);
                 if (bytesRead <= 0)
@@ -262,6 +265,33 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 
         _ = close(fds[0]);
         return ms.ToArray();
+    }
+
+    private bool WaitForData(int pipeFd)
+    {
+        while (true)
+        {
+            _ = WaylandClient.wl_display_dispatch_pending(_application.Display);
+
+            WaylandClient.PollFd* pollFds = stackalloc WaylandClient.PollFd[2];
+            pollFds[0].Fd = pipeFd;
+            pollFds[0].Events = PollIn;
+            pollFds[1].Fd = WaylandClient.wl_display_get_fd(_application.Display);
+            pollFds[1].Events = PollIn;
+
+            int ret = WaylandClient.Poll(pollFds, 2, -1);
+            if (ret <= 0)
+                return false;
+
+            if ((pollFds[1].Revents & PollIn) != 0)
+            {
+                if (WaylandClient.wl_display_roundtrip(_application.Display) < 0)
+                    return false;
+            }
+
+            if ((pollFds[0].Revents & (PollIn | PollHup | PollErr)) != 0)
+                return true;
+        }
     }
 
     private void SetData(params (string MimeType, byte[] Data)[] offers)
