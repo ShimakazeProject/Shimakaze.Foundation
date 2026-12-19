@@ -16,17 +16,6 @@ internal sealed unsafe class WaylandTitleText : IDisposable
     private const int FtLoadRender = 1 << 2;
     private const int FtPixelModeGray = 2;
 
-    private static readonly string[] FontPaths =
-    [
-        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc",
-        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
-        "/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ];
-
     private nint _library;
     private nint _face;
     private bool _disposed;
@@ -37,33 +26,85 @@ internal sealed unsafe class WaylandTitleText : IDisposable
         {
             Initialize();
         }
-        catch (DllNotFoundException)
+        catch (DllNotFoundException ex)
         {
+            Console.Error.WriteLine($"[WaylandTitleText] 无法加载 FreeType 库，窗口标题将不会绘制: {ex.Message}");
         }
     }
 
     private void Initialize()
     {
-        if (FreeType.FT_Init_FreeType(out nint library) is not 0)
+        if (FreeType.FT_Init_FreeType(out _library) is not 0)
             return;
 
-        _library = library;
-        foreach (string path in FontPaths)
-        {
-            if (!File.Exists(path))
-                continue;
-            if (TryOpenFace(path))
-                break;
-        }
+        string? fontPath = FindSystemFontPath("sans-serif", "zh-cn") ?? FindSystemFontPath("sans-serif", null);
+        if (!string.IsNullOrEmpty(fontPath) && File.Exists(fontPath))
+            _ = TryOpenFace(fontPath);
 
         if (_face is 0)
         {
+            Console.Error.WriteLine($"[WaylandTitleText] 未能加载系统字体（路径: {fontPath ?? "<null>"}），窗口标题将不会绘制。");
             _ = FreeType.FT_Done_FreeType(_library);
             _library = 0;
             return;
         }
 
         _ = FreeType.FT_Set_Pixel_Sizes(_face, 0, FontPixelSize);
+    }
+
+    private static string? FindSystemFontPath(string family, string? lang)
+    {
+        try
+        {
+            nint config = FontConfig.FcInitLoadConfigAndFonts();
+            if (config is 0)
+                return null;
+
+            try
+            {
+                nint pattern = FontConfig.FcPatternCreate();
+                if (pattern is 0)
+                    return null;
+
+                try
+                {
+                    _ = FontConfig.FcPatternAddString(pattern, "family", family);
+                    if (!string.IsNullOrEmpty(lang))
+                        _ = FontConfig.FcPatternAddString(pattern, "lang", lang);
+
+                    _ = FontConfig.FcConfigSubstitute(config, pattern, FontConfig.FcMatchPattern);
+                    FontConfig.FcDefaultSubstitute(pattern);
+
+                    nint match = FontConfig.FcFontMatch(config, pattern, out int result);
+                    if (match is 0 || result != FontConfig.FcResultMatch)
+                        return null;
+
+                    try
+                    {
+                        if (FontConfig.FcPatternGetString(match, "file", 0, out nint filePtr) == FontConfig.FcResultMatch && filePtr is not 0)
+                            return Marshal.PtrToStringUTF8(filePtr);
+                    }
+                    finally
+                    {
+                        FontConfig.FcPatternDestroy(match);
+                    }
+                }
+                finally
+                {
+                    FontConfig.FcPatternDestroy(pattern);
+                }
+            }
+            finally
+            {
+                FontConfig.FcConfigDestroy(config);
+            }
+        }
+        catch (DllNotFoundException ex)
+        {
+            Console.Error.WriteLine($"[WaylandTitleText] 无法加载 fontconfig 库，无法动态查询系统字体: {ex.Message}");
+        }
+
+        return null;
     }
 
     private bool TryOpenFace(string path)
@@ -112,7 +153,7 @@ internal sealed unsafe class WaylandTitleText : IDisposable
             return;
 
         FtFace* face = (FtFace*)_face;
-        double scale = FontPixelSize / Math.Max(1, (int)face->UnitsPerEm);
+        double scale = (double)FontPixelSize / Math.Max(1, (int)face->UnitsPerEm);
         double ascent = face->Ascender * scale;
         double descent = -face->Descender * scale;
         double baseline = ((titleHeight - (ascent + descent)) / 2.0) + ascent;

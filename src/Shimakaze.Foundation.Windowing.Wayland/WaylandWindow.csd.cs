@@ -15,8 +15,8 @@ public sealed unsafe partial class WaylandWindow
         if (!UseClientDecorations)
             return;
 
-        // Windows 10 浅色窗口样式：白色标题栏、焦点蓝/失焦灰 1px 边框、黑/灰符号与左对齐标题。
-        uint borderColor = _isFocused ? 0xFF1883D7u : 0xFFAAAAAAu;
+        // Windows 10 浅色窗口样式：白色标题栏、中性灰 1px 边框、黑/灰符号与左对齐标题。
+        uint borderColor = _isFocused ? 0xFF707070u : 0xFFAAAAAAu;
         const uint titleBackground = 0xFFFFFFFFu;
         const uint titleSeparator = 0xFFE5E5E5u;
         uint symbolColor = _isFocused ? 0xFF000000u : 0xFF999999u;
