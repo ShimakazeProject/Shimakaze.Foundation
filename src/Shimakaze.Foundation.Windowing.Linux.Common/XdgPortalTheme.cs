@@ -57,7 +57,7 @@ public sealed class XdgPortalTheme : IDisposable
             AppendString(iter, AppearanceNamespace);
             AppendString(iter, ColorSchemeKey);
 
-            nint reply = XdgDBusLoop.Instance.SendWithReplyAndBlock(msg, 1000);
+            nint reply = XdgDBusLoop.Instance.SendWithReplyAndBlock(msg, 3000);
             if (reply is 0)
                 return SystemTheme.Unknown;
 

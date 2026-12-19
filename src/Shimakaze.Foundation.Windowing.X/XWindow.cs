@@ -49,6 +49,7 @@ public sealed unsafe class XWindow : Window
     private WindowState _state = WindowState.Normal;
     private Point _lastLocation;
     private Size _lastSize;
+    private readonly HashSet<uint> _pressedKeycodes = [];
     private uint _pendingRepeatKeycode;
     private nuint _pendingRepeatTime;
 
@@ -515,8 +516,9 @@ public sealed unsafe class XWindow : Window
             case XEventType.KeyPress:
                 {
                     var keyEvent = xevent.Key;
-                    bool isRepeat = _pendingRepeatKeycode == keyEvent.Keycode && _pendingRepeatTime == keyEvent.Time;
-                    if (isRepeat)
+                    bool isRepeat = (_pendingRepeatKeycode == keyEvent.Keycode && _pendingRepeatTime == keyEvent.Time)
+                        || !_pressedKeycodes.Add(keyEvent.Keycode);
+                    if (_pendingRepeatKeycode == keyEvent.Keycode && _pendingRepeatTime == keyEvent.Time)
                         _pendingRepeatKeycode = 0;
 
                     nuint keySym = X11.XLookupKeysym(ref keyEvent, 0);
@@ -558,6 +560,8 @@ public sealed unsafe class XWindow : Window
                             break;
                         }
                     }
+
+                    _pressedKeycodes.Remove(keyEvent.Keycode);
 
                     nuint keySym = X11.XLookupKeysym(ref keyEvent, 0);
                     if (_isImeEnabled && _dbusIme is not null)
@@ -620,6 +624,8 @@ public sealed unsafe class XWindow : Window
                 break;
 
             case XEventType.FocusOut:
+                _pressedKeycodes.Clear();
+                _pendingRepeatKeycode = 0;
                 if (_dbusIme is not null)
                     _dbusIme.FocusOut();
                 else if (_xic is not 0)
