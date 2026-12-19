@@ -38,13 +38,13 @@ public sealed unsafe partial class WaylandWindow
                 {
                     switch (values[i])
                     {
-                        case 0: // maximized
+                        case 1: // maximized
                             maximized = true;
                             break;
-                        case 1: // fullscreen
+                        case 2: // fullscreen
                             fullscreen = true;
                             break;
-                        case 3: // activated
+                        case 4: // activated
                             activated = true;
                             break;
                     }
