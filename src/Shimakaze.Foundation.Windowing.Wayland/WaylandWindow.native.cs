@@ -44,8 +44,10 @@ public sealed unsafe partial class WaylandWindow
         if (GCHandle.FromIntPtr(data).Target is not WaylandWindow window)
             return;
 
-        if (buffer != window._shmBuffer && window._retiredBuffers.Remove(buffer))
-            WaylandClient.wl_proxy_destroy(buffer);
+        if (buffer == window._shmBuffer)
+            window._bufferReleased = true;
+        else if (window._retiredBuffers.Remove(buffer))
+            DestroyBufferObject(buffer);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
