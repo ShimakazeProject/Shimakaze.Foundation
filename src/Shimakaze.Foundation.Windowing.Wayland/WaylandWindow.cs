@@ -59,6 +59,7 @@ public sealed unsafe partial class WaylandWindow : Window
     private WindowState _state = WindowState.Normal;
     private bool _bufferDirty;
     private uint _decorationMode;
+    private WaylandTitleText? _titleText;
 
     /// <summary>
     /// 初始化 <see cref="WaylandWindow"/> 类的新实例并创建底层 Wayland 表面与 <c>xdg_toplevel</c>。
@@ -588,6 +589,7 @@ public sealed unsafe partial class WaylandWindow : Window
             return;
 
         _disposed = true;
+        _titleText?.Dispose();
         DestroyCustomCursor();
         DestroyBuffer();
 
@@ -957,6 +959,9 @@ public sealed unsafe partial class WaylandWindow : Window
         DrawCloseIcon(pixels, width, closeX + (ClientDecorationButtonWidth / 2), centerY, symbolColor);
         DrawMaximizeIcon(pixels, width, maximizeX + (ClientDecorationButtonWidth / 2), centerY, symbolColor);
         DrawMinimizeIcon(pixels, width, minimizeX + (ClientDecorationButtonWidth / 2), centerY, symbolColor);
+
+        _titleText ??= new WaylandTitleText();
+        _titleText.Draw(pixels, width, titleHeight, width - (ClientDecorationButtonWidth * 3) - 4, _title);
     }
 
     private static void DrawCloseIcon(Span<uint> pixels, int width, int centerX, int centerY, uint color)
