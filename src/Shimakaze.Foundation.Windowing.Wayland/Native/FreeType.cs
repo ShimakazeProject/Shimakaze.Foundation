@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace Shimakaze.Foundation.Windowing.Wayland.Native;
 
-internal static unsafe partial class FreeType
+internal static partial class FreeType
 {
     private const string Lib = "libfreetype.so.6";
 

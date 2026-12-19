@@ -255,6 +255,79 @@ public sealed class XdgDBusLoop : IDisposable
         return HandlerResultNotYetHandled;
     }
 
+    /// <summary>
+    /// 查询指定的 D-Bus 服务名当前是否已有所有者。
+    /// </summary>
+    /// <param name="name">要检查的 D-Bus 服务名。</param>
+    /// <returns>如果服务已注册且有所有者则返回 <see langword="true"/>；否则返回 <see langword="false"/>。</returns>
+    public unsafe bool NameHasOwner(string name)
+    {
+        if (Connection is 0 || string.IsNullOrEmpty(name))
+            return false;
+
+        nint message = LibDBus.dbus_message_new_method_call(DBusService, DBusPath, DBusInterface, "NameHasOwner");
+        if (message is 0)
+            return false;
+
+        try
+        {
+            LibDBus.dbus_message_iter_init_append(message, out var iter);
+            AppendStringBasic(iter, name);
+
+            nint reply = SendWithReplyAndBlock(message, 1000);
+            if (reply is 0)
+                return false;
+
+            try
+            {
+                if (LibDBus.dbus_message_iter_init(reply, out var replyIter) is 0
+                    || LibDBus.dbus_message_iter_get_arg_type(replyIter) != LibDBus.TypeBoolean)
+                {
+                    return false;
+                }
+
+                int result = 0;
+                LibDBus.dbus_message_iter_get_basic(replyIter, (nint)(&result));
+                return result is not 0;
+            }
+            finally
+            {
+                LibDBus.dbus_message_unref(reply);
+            }
+        }
+        finally
+        {
+            LibDBus.dbus_message_unref(message);
+        }
+    }
+
+    /// <summary>
+    /// 检测当前 Linux 会话中实际可用的 D-Bus 能力标志。
+    /// </summary>
+    /// <param name="includeGlobalShortcuts">是否同时将 Portal 可用性映射到 <see cref="ApplicationCapabilities.GlobalHotkey"/>。</param>
+    /// <returns>当前可用的 <see cref="ApplicationCapabilities"/> 组合。</returns>
+    public ApplicationCapabilities GetAvailableCapabilities(bool includeGlobalShortcuts)
+    {
+        if (Connection is 0)
+            return ApplicationCapabilities.None;
+
+        var caps = ApplicationCapabilities.None;
+        if (NameHasOwner("org.freedesktop.portal.Desktop"))
+        {
+            caps |= ApplicationCapabilities.FileDialog | ApplicationCapabilities.SystemTheme;
+            if (includeGlobalShortcuts)
+                caps |= ApplicationCapabilities.GlobalHotkey;
+        }
+
+        if (NameHasOwner("org.freedesktop.Notifications"))
+            caps |= ApplicationCapabilities.MessageBox;
+
+        if (NameHasOwner("org.kde.StatusNotifierWatcher"))
+            caps |= ApplicationCapabilities.TrayIcon;
+
+        return caps;
+    }
+
     private void CallBusMethod(string method, string argument)
     {
         if (Connection is 0)

@@ -79,14 +79,11 @@ public sealed class XApplication : Application
                 : throw new PlatformNotSupportedException());
 
     /// <inheritdoc />
-    public override ApplicationCapabilities Capabilities =>
+    public override ApplicationCapabilities Capabilities { get; } =
         ApplicationCapabilities.Clipboard
-        | ApplicationCapabilities.FileDialog
-        | ApplicationCapabilities.MessageBox
-        | ApplicationCapabilities.TrayIcon
         | ApplicationCapabilities.GlobalHotkey
-        | ApplicationCapabilities.SystemTheme
-        | ApplicationCapabilities.Monitors;
+        | ApplicationCapabilities.Monitors
+        | XdgDBusLoop.Instance.GetAvailableCapabilities(includeGlobalShortcuts: false);
 
     /// <inheritdoc />
     protected override Window CreateWindowCore() => new XWindow();
