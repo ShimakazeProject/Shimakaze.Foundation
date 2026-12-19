@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text;
 
 using Shimakaze.Foundation.Windowing.Wayland.Native;
 
@@ -152,7 +151,7 @@ internal sealed unsafe class WaylandTitleText : IDisposable
         if (_face is 0 || string.IsNullOrEmpty(title) || titleHeight < 15)
             return;
 
-        FtFace* face = (FtFace*)_face;
+        var face = (FtFace*)_face;
         double scale = (double)FontPixelSize / Math.Max(1, (int)face->UnitsPerEm);
         double ascent = face->Ascender * scale;
         double descent = -face->Descender * scale;
@@ -161,14 +160,14 @@ internal sealed unsafe class WaylandTitleText : IDisposable
         int minX = 12;
         int limitX = Math.Max(minX, maxX);
         double penX = minX;
-        foreach (Rune rune in title.EnumerateRunes())
+        foreach (var rune in title.EnumerateRunes())
         {
             uint glyphIndex = FreeType.FT_Get_Char_Index(_face, (ulong)rune.Value);
             if (FreeType.FT_Load_Glyph(_face, glyphIndex, FtLoadRender) is not 0)
                 continue;
 
-            FtGlyphSlot* slot = (FtGlyphSlot*)face->Glyph;
-            FtBitmap* bitmap = &slot->Bitmap;
+            var slot = (FtGlyphSlot*)face->Glyph;
+            var bitmap = &slot->Bitmap;
             if (bitmap->PixelMode is FtPixelModeGray && bitmap->Buffer is not 0 && bitmap->Rows > 0 && bitmap->Width > 0)
             {
                 int originX = (int)Math.Round(penX) + slot->BitmapLeft;
