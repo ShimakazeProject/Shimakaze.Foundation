@@ -16,7 +16,7 @@ namespace Shimakaze.Foundation.Windowing.Wayland;
 /// 表示基于 Wayland (libwayland-client) 的 <see cref="Application"/> 实现。
 /// </summary>
 [SupportedOSPlatform("linux")]
-public sealed unsafe class WaylandApplication : Application
+public sealed unsafe partial class WaylandApplication : Application
 {
     private readonly CancellationTokenSource _cancellationTokenSource = new();
     private const short PollIn = 0x0001;
@@ -45,6 +45,7 @@ public sealed unsafe class WaylandApplication : Application
     internal nint TextInput { get; private set; }
     internal nint DecorationManager { get; private set; }
     internal uint LastSerial { get; private set; }
+    internal WindowCapabilities WindowCapabilities { get; }
 
     private readonly WaylandClipboard _clipboard;
     private readonly XdgPortalTheme _themeMonitor;
@@ -131,6 +132,33 @@ public sealed unsafe class WaylandApplication : Application
         _ = WaylandClient.wl_display_roundtrip(Display);
         _clipboard = new(this);
         _themeMonitor = new(theme => OnSystemThemeChanged(new(theme)));
+
+        Capabilities = ProbeApplicationCapabilities();
+        WindowCapabilities = ProbeWindowCapabilities();
+    }
+
+    private ApplicationCapabilities ProbeApplicationCapabilities()
+    {
+        var capabilities = XdgDBusLoop.Instance.GetAvailableCapabilities(includeGlobalShortcuts: true);
+        if (DataDeviceManager is not 0 && Seat is not 0)
+            capabilities |= ApplicationCapabilities.Clipboard;
+        if (_outputOrder.Count > 0)
+            capabilities |= ApplicationCapabilities.Monitors;
+        return capabilities;
+    }
+
+    private WindowCapabilities ProbeWindowCapabilities()
+    {
+        var capabilities = WindowCapabilities.MinMaxSize | WindowCapabilities.Fullscreen;
+        if (DecorationManager is not 0)
+            capabilities |= WindowCapabilities.Borderless;
+        if (Compositor is not 0 && Shm is not 0 && Pointer is not 0)
+            capabilities |= WindowCapabilities.CustomCursor;
+        if (TextInput is not 0)
+            capabilities |= WindowCapabilities.Ime;
+        if (DataDeviceManager is not 0 && Seat is not 0)
+            capabilities |= WindowCapabilities.FileDrop;
+        return capabilities;
     }
 
     /// <inheritdoc />
@@ -148,10 +176,7 @@ public sealed unsafe class WaylandApplication : Application
                 : throw new PlatformNotSupportedException());
 
     /// <inheritdoc />
-    public override ApplicationCapabilities Capabilities { get; } =
-        ApplicationCapabilities.Clipboard
-        | ApplicationCapabilities.Monitors
-        | XdgDBusLoop.Instance.GetAvailableCapabilities(includeGlobalShortcuts: true);
+    public override ApplicationCapabilities Capabilities { get; }
 
     /// <inheritdoc />
     protected override Window CreateWindowCore() => new WaylandWindow();
@@ -364,532 +389,6 @@ public sealed unsafe class WaylandApplication : Application
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnRegistryGlobal(nint data, nint registry, uint name, byte* @interface, uint version)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
-            return;
-
-        string? ifaceName = Marshal.PtrToStringUTF8((nint)@interface);
-        if (ifaceName is "wl_compositor")
-        {
-            app.Compositor = WaylandClient.wl_proxy_marshal_flags(
-                registry,
-                0,
-                WaylandInterfaces.WlCompositor,
-                Math.Min(version, 4u),
-                0,
-                name,
-                "wl_compositor",
-                Math.Min(version, 4u),
-                0);
-        }
-        else if (ifaceName is "xdg_wm_base")
-        {
-            app.XdgWmBase = WaylandClient.wl_proxy_marshal_flags(
-                registry,
-                0,
-                WaylandInterfaces.XdgWmBase,
-                Math.Min(version, 2u),
-                0,
-                name,
-                "xdg_wm_base",
-                Math.Min(version, 2u),
-                0);
-            _ = WaylandClient.wl_proxy_add_listener(app.XdgWmBase, app._xdgWmBaseListener, data);
-        }
-        else if (ifaceName is "wl_seat")
-        {
-            app.Seat = WaylandClient.wl_proxy_marshal_flags(
-                registry,
-                0,
-                WaylandInterfaces.WlSeat,
-                Math.Min(version, 5u),
-                0,
-                name,
-                "wl_seat",
-                Math.Min(version, 5u),
-                0);
-            _ = WaylandClient.wl_proxy_add_listener(app.Seat, app._seatListener, data);
-            app.EnsureTextInput();
-            app._clipboard?.EnsureDataDevice();
-        }
-        else if (ifaceName is "wl_data_device_manager")
-        {
-            app.DataDeviceManager = WaylandClient.wl_proxy_marshal_flags(
-                registry,
-                0,
-                WaylandInterfaces.WlDataDeviceManager,
-                Math.Min(version, 3u),
-                0,
-                name,
-                "wl_data_device_manager",
-                Math.Min(version, 3u),
-                0);
-            app._clipboard?.EnsureDataDevice();
-        }
-        else if (ifaceName is "wl_shm")
-        {
-            app.Shm = WaylandClient.wl_proxy_marshal_flags(
-                registry,
-                0,
-                WaylandInterfaces.WlShm,
-                Math.Min(version, 1u),
-                0,
-                name,
-                "wl_shm",
-                Math.Min(version, 1u),
-                0);
-        }
-        else if (ifaceName is "zwp_text_input_manager_v3")
-        {
-            app.TextInputManager = WaylandClient.wl_proxy_marshal_flags(
-                registry,
-                0,
-                WaylandInterfaces.ZwpTextInputManagerV3,
-                Math.Min(version, 1u),
-                0,
-                name,
-                "zwp_text_input_manager_v3",
-                Math.Min(version, 1u),
-                0);
-            app.EnsureTextInput();
-        }
-        else if (ifaceName is "zxdg_decoration_manager_v1")
-        {
-            app.DecorationManager = WaylandClient.wl_proxy_marshal_flags(
-                registry,
-                0,
-                WaylandInterfaces.ZxdgDecorationManagerV1,
-                Math.Min(version, 1u),
-                0,
-                name,
-                "zxdg_decoration_manager_v1",
-                Math.Min(version, 1u),
-                0);
-        }
-        else if (ifaceName is "wl_output")
-        {
-            nint output = WaylandClient.wl_proxy_marshal_flags(
-                registry,
-                0,
-                WaylandInterfaces.WlOutput,
-                Math.Min(version, 4u),
-                0,
-                name,
-                "wl_output",
-                Math.Min(version, 4u),
-                0);
-            if (output is not 0)
-            {
-                app._outputs[output] = new WaylandOutputState(output, name);
-                app._outputOrder.Add(output);
-                _ = WaylandClient.wl_proxy_add_listener(output, app._outputListener, data);
-            }
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnRegistryGlobalRemove(nint data, nint registry, uint name)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
-            return;
-
-        for (int i = app._outputOrder.Count - 1; i >= 0; i--)
-        {
-            nint handle = app._outputOrder[i];
-            if (app._outputs.TryGetValue(handle, out var state) && state.GlobalName == name)
-            {
-                app._outputs.Remove(handle);
-                app._outputOrder.RemoveAt(i);
-                WaylandClient.wl_proxy_destroy(handle);
-            }
-        }
-    }
-
-    internal void SetImeEnabled(bool enabled)
-    {
-        if (TextInput is 0)
-            return;
-
-        uint version = WaylandClient.wl_proxy_get_version(TextInput);
-        WaylandClient.wl_proxy_marshal_flags(TextInput, enabled ? 1u : 2u, null, version, 0);
-        WaylandClient.wl_proxy_marshal_flags(TextInput, 7, null, version, 0);
-        _ = WaylandClient.wl_display_flush(Display);
-    }
-
-    internal void SetImeCursorRectangle(int x, int y, int width, int height)
-    {
-        if (TextInput is 0)
-            return;
-
-        uint version = WaylandClient.wl_proxy_get_version(TextInput);
-        WaylandClient.wl_proxy_marshal_flags(TextInput, 6, null, version, 0, x, y, width, height);
-        WaylandClient.wl_proxy_marshal_flags(TextInput, 7, null, version, 0);
-        _ = WaylandClient.wl_display_flush(Display);
-    }
-
-    private void EnsureTextInput()
-    {
-        if (TextInput is not 0 || TextInputManager is 0 || Seat is 0)
-            return;
-
-        TextInput = WaylandClient.wl_proxy_marshal_flags(
-            TextInputManager,
-            1,
-            WaylandInterfaces.ZwpTextInputV3,
-            WaylandClient.wl_proxy_get_version(TextInputManager),
-            0,
-            0,
-            Seat);
-        if (TextInput is not 0)
-            _ = WaylandClient.wl_proxy_add_listener(TextInput, _textInputListener, GCHandle.ToIntPtr(_selfHandle));
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnTextInputEnter(nint data, nint textInput, nint surface)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
-            return;
-
-        if (!app.Windows.TryGetValue(surface, out var window))
-            return;
-
-        app._imeWindow = window;
-        uint version = WaylandClient.wl_proxy_get_version(textInput);
-        WaylandClient.wl_proxy_marshal_flags(textInput, 1, null, version, 0);
-        WaylandClient.wl_proxy_marshal_flags(textInput, 7, null, version, 0);
-        _ = WaylandClient.wl_display_flush(app.Display);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnTextInputLeave(nint data, nint textInput, nint surface)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
-            return;
-
-        if (app._imeComposing && app._imeWindow is not null)
-        {
-            app._imeWindow.RaiseImeCompositionEnd();
-            app._imeComposing = false;
-        }
-
-        app._imeWindow = null;
-        uint version = WaylandClient.wl_proxy_get_version(textInput);
-        WaylandClient.wl_proxy_marshal_flags(textInput, 2, null, version, 0);
-        WaylandClient.wl_proxy_marshal_flags(textInput, 7, null, version, 0);
-        _ = WaylandClient.wl_display_flush(app.Display);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnTextInputPreeditString(nint data, nint textInput, byte* text, int cursorBegin, int cursorEnd)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
-            return;
-
-        app._pendingPreeditText = Marshal.PtrToStringUTF8((nint)text);
-        app._pendingPreeditCursor = cursorBegin;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnTextInputCommitString(nint data, nint textInput, byte* text)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
-            return;
-
-        app._pendingCommitText = Marshal.PtrToStringUTF8((nint)text);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnTextInputDeleteSurroundingText(nint data, nint textInput, uint beforeLength, uint afterLength)
-    {
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnTextInputDone(nint data, nint textInput, uint serial)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
-            return;
-
-        if (app._imeWindow is not null)
-        {
-            if (app._pendingPreeditText is not null)
-            {
-                if (!app._imeComposing)
-                {
-                    app._imeComposing = true;
-                    app._imeWindow.RaiseImeCompositionStart();
-                }
-
-                app._imeWindow.RaiseImeCompositionUpdate(app._pendingPreeditText, Math.Max(0, app._pendingPreeditCursor));
-            }
-            else if (app._imeComposing)
-            {
-                app._imeComposing = false;
-                app._imeWindow.RaiseImeCompositionEnd();
-            }
-
-            if (app._pendingCommitText is not null)
-                app._imeWindow.RaiseTextInput(new(app._pendingCommitText));
-        }
-
-        app._pendingPreeditText = null;
-        app._pendingPreeditCursor = 0;
-        app._pendingCommitText = null;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnOutputGeometry(nint data, nint output, int x, int y, int physicalWidth, int physicalHeight, int subpixel, byte* make, byte* model, int transform)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
-            return;
-
-        if (!app._outputs.TryGetValue(output, out var state))
-            return;
-
-        state.X = x;
-        state.Y = y;
-        if (string.IsNullOrEmpty(state.Name))
-        {
-            string? modelName = Marshal.PtrToStringUTF8((nint)model);
-            if (!string.IsNullOrEmpty(modelName))
-                state.Name = modelName;
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnOutputMode(nint data, nint output, uint flags, int width, int height, int refresh)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
-            return;
-
-        if (!app._outputs.TryGetValue(output, out var state))
-            return;
-
-        if ((flags & 1u) is not 0)
-        {
-            state.Width = width;
-            state.Height = height;
-            state.RefreshRate = refresh > 0 ? refresh / 1000 : 0;
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnOutputDone(nint data, nint output)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
-            return;
-
-        if (app._outputs.TryGetValue(output, out var state))
-            state.Done = true;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnOutputScale(nint data, nint output, int factor)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
-            return;
-
-        if (app._outputs.TryGetValue(output, out var state) && factor > 0)
-            state.Scale = factor;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnOutputName(nint data, nint output, byte* name)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
-            return;
-
-        string? outputName = Marshal.PtrToStringUTF8((nint)name);
-        if (outputName is not null && app._outputs.TryGetValue(output, out var state))
-            state.Name = outputName;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnOutputDescription(nint data, nint output, byte* description)
-    {
-    }
-
-    private sealed class WaylandOutputState(nint handle, uint globalName)
-    {
-        public nint Handle { get; } = handle;
-        public uint GlobalName { get; } = globalName;
-        public int X { get; set; }
-        public int Y { get; set; }
-        public int Width { get; set; }
-        public int Height { get; set; }
-        public int RefreshRate { get; set; }
-        public double Scale { get; set; } = 1.0;
-        public string Name { get; set; } = string.Empty;
-        public bool Done { get; set; }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnXdgWmBasePing(nint data, nint xdgWmBase, uint serial)
         => WaylandClient.wl_proxy_marshal_flags(xdgWmBase, 3, null, WaylandClient.wl_proxy_get_version(xdgWmBase), 0, serial);
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnSeatCapabilities(nint data, nint seat, uint capabilities)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
-            return;
-
-        if ((capabilities & 1u) is not 0 && app.Pointer is 0)
-        {
-            app.Pointer = WaylandClient.wl_proxy_marshal_flags(seat, 0, WaylandInterfaces.WlPointer, WaylandClient.wl_proxy_get_version(seat), 0, 0);
-            _ = WaylandClient.wl_proxy_add_listener(app.Pointer, app._pointerListener, data);
-        }
-
-        if ((capabilities & 2u) is not 0 && app.Keyboard is 0)
-        {
-            app.Keyboard = WaylandClient.wl_proxy_marshal_flags(seat, 1, WaylandInterfaces.WlKeyboard, WaylandClient.wl_proxy_get_version(seat), 0, 0);
-            _ = WaylandClient.wl_proxy_add_listener(app.Keyboard, app._keyboardListener, data);
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnSeatName(nint data, nint seat, byte* name)
-    {
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnPointerEnter(nint data, nint pointer, uint serial, nint surface, int sx, int sy)
-    {
-        if (GCHandle.FromIntPtr(data).Target is WaylandApplication app && app.Windows.TryGetValue(surface, out var window))
-        {
-            app.LastSerial = serial;
-            if (app._pointerWindow != window)
-            {
-                app._pointerWindow?.RaiseMouseLeave();
-                window.RaiseMouseEnter();
-            }
-            app._pointerWindow = window;
-            app._pointerPosition = new(sx >> 8, sy >> 8);
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnPointerLeave(nint data, nint pointer, uint serial, nint surface)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
-            return;
-
-        app.LastSerial = serial;
-        if (app.Windows.TryGetValue(surface, out var window) && app._pointerWindow == window)
-        {
-            app._pointerWindow = null;
-            window.ClearClientSideHover();
-            window.RaiseMouseLeave();
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnPointerMotion(nint data, nint pointer, uint time, int sx, int sy)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app || app._pointerWindow is null)
-            return;
-
-        app._pointerPosition = new(sx >> 8, sy >> 8);
-        app._pointerWindow.UpdateClientSideHover(app._pointerPosition);
-        app._pointerWindow.RaiseMouseMove(new(app._pointerPosition, app._modifiers));
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnPointerButton(nint data, nint pointer, uint serial, uint time, uint button, uint state)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app || app._pointerWindow is null)
-            return;
-
-        app.LastSerial = serial;
-        var mapped = WaylandInput.MapMouseButton(button);
-        if (state is 1)
-        {
-            if (!app._pointerWindow.HandleClientSidePointerButton(mapped, app._pointerPosition, serial))
-                app._pointerWindow.RaiseMouseDown(new(mapped, app._pointerPosition, app._modifiers));
-        }
-        else
-        {
-            app._pointerWindow.RaiseMouseUp(new(mapped, app._pointerPosition, app._modifiers));
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnPointerAxis(nint data, nint pointer, uint time, uint axis, int value)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app || app._pointerWindow is null)
-            return;
-
-        float delta = value / 256f;
-        if (axis is 0)
-            app._pointerWindow.RaiseMouseWheel(new(app._pointerPosition, 0, -delta, app._modifiers));
-        else
-            app._pointerWindow.RaiseMouseWheel(new(app._pointerPosition, delta, 0, app._modifiers));
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnPointerFrame(nint data, nint pointer)
-    {
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnPointerAxisSource(nint data, nint pointer, uint axisSource)
-    {
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnPointerAxisStop(nint data, nint pointer, uint time, uint axis)
-    {
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnPointerAxisDiscrete(nint data, nint pointer, uint time, uint axis, int discrete)
-    {
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnKeyboardKeymap(nint data, nint keyboard, uint format, int fd, uint size)
-    {
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnKeyboardEnter(nint data, nint keyboard, uint serial, nint surface, nint keys)
-    {
-        if (GCHandle.FromIntPtr(data).Target is WaylandApplication app && app.Windows.TryGetValue(surface, out var window))
-        {
-            app.LastSerial = serial;
-            app._keyboardWindow = window;
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnKeyboardLeave(nint data, nint keyboard, uint serial, nint surface)
-    {
-        if (GCHandle.FromIntPtr(data).Target is WaylandApplication app)
-            app._keyboardWindow = null;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnKeyboardKey(nint data, nint keyboard, uint serial, uint time, uint key, uint state)
-    {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app || app._keyboardWindow is null)
-            return;
-
-        app.LastSerial = serial;
-        var mapped = WaylandInput.MapEvdevKey(key);
-        if (state is 1)
-            app._keyboardWindow.RaiseKeyDown(new(mapped, app._modifiers));
-        else if (state is 0)
-            app._keyboardWindow.RaiseKeyUp(new(mapped, app._modifiers));
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnKeyboardModifiers(nint data, nint keyboard, uint serial, uint modsDepressed, uint modsLatched, uint modsLocked, uint group)
-    {
-        if (GCHandle.FromIntPtr(data).Target is WaylandApplication app)
-            app._modifiers = WaylandInput.MapModifiers(modsDepressed);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnKeyboardRepeatInfo(nint data, nint keyboard, int rate, int delay)
-    {
-    }
 }

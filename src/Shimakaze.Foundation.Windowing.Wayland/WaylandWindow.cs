@@ -165,13 +165,7 @@ public sealed unsafe partial class WaylandWindow : Window
     }
 
     /// <inheritdoc />
-    public override WindowCapabilities Capabilities =>
-        WindowCapabilities.MinMaxSize
-        | WindowCapabilities.Borderless
-        | WindowCapabilities.Fullscreen
-        | WindowCapabilities.CustomCursor
-        | WindowCapabilities.Ime
-        | WindowCapabilities.FileDrop;
+    public override WindowCapabilities Capabilities => _app.WindowCapabilities;
 
     /// <inheritdoc />
     /// <remarks>Wayland 协议不允许客户端主动查询或设置顶级窗口的屏幕坐标，因此始终返回 <see langword="default"/>。</remarks>
