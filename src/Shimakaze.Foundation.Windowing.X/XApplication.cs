@@ -105,11 +105,11 @@ public sealed class XApplication : Application
                 if (imeEnabled && X11.XFilterEvent(ref xevent, 0))
                     continue;
 
-                if (xevent.Type is X11.SelectionRequest)
+                if (xevent.Type is X11.XEventType.SelectionRequest)
                 {
                     _clipboard.ProcessSelectionRequest(in xevent.SelectionRequest);
                 }
-                else if (xevent.Type is X11.KeyPress
+                else if (xevent.Type is X11.XEventType.KeyPress
                     && xevent.Any.Window == X11.XDefaultRootWindow(Display))
                 {
                     HandleRootKeyPress(in xevent.Key);

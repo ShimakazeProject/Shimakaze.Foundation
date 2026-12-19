@@ -47,6 +47,7 @@ public sealed unsafe class WaylandApplication : Application
     internal uint LastSerial { get; private set; }
 
     private readonly WaylandClipboard _clipboard;
+    private readonly XdgPortalTheme _themeMonitor;
     private WaylandWindow? _pointerWindow;
     private WaylandWindow? _keyboardWindow;
     private WaylandWindow? _imeWindow;
@@ -120,6 +121,7 @@ public sealed unsafe class WaylandApplication : Application
 
         _ = WaylandClient.wl_display_roundtrip(Display);
         _clipboard = new(this);
+        _themeMonitor = new(theme => OnSystemThemeChanged(new(theme)));
     }
 
     /// <inheritdoc />
@@ -173,6 +175,7 @@ public sealed unsafe class WaylandApplication : Application
     {
         if (disposing)
         {
+            _themeMonitor.Dispose();
             _clipboard.Dispose();
             _cancellationTokenSource.Dispose();
         }

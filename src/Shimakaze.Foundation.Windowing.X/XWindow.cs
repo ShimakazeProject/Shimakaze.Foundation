@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
 
+using Shimakaze.Foundation.Windowing.Linux.Common;
 using Shimakaze.Foundation.Windowing.X.Native;
 
 namespace Shimakaze.Foundation.Windowing.X;
@@ -41,12 +42,15 @@ public sealed unsafe class XWindow : Window
     private Size _maxSize;
     private bool _isFullscreen;
     private bool _isImeEnabled = true;
+    private XdgInputContext? _dbusIme;
     private nint _xic;
     private nuint _window;
     private bool _isVisible;
     private WindowState _state = WindowState.Normal;
     private Point _lastLocation;
     private Size _lastSize;
+    private uint _pendingRepeatKeycode;
+    private nuint _pendingRepeatTime;
 
     /// <summary>
     /// 初始化 <see cref="XWindow"/> 类的新实例并创建底层 X11 窗口。
@@ -127,7 +131,15 @@ public sealed unsafe class XWindow : Window
         _app.Windows[_window] = this;
         Title = title;
 
-        if (_app.InputMethod is not 0)
+        _dbusIme = XdgInputContext.TryCreate();
+        if (_dbusIme is not null)
+        {
+            _dbusIme.TextCommitted += (_, text) => OnTextInput(new(text));
+            _dbusIme.CompositionStarted += (_, _) => OnImeCompositionStart();
+            _dbusIme.CompositionUpdated += (_, e) => OnImeCompositionUpdate(e);
+            _dbusIme.CompositionEnded += (_, _) => OnImeCompositionEnd();
+        }
+        else if (_app.InputMethod is not 0)
         {
             _xic = X11.XCreateIC(
                 _app.InputMethod,
@@ -467,15 +479,15 @@ public sealed unsafe class XWindow : Window
     {
         switch (xevent.Type)
         {
-            case X11.MapNotify:
+            case X11.XEventType.MapNotify:
                 _isVisible = true;
                 break;
 
-            case X11.UnmapNotify:
+            case X11.XEventType.UnmapNotify:
                 _isVisible = false;
                 break;
 
-            case X11.ConfigureNotify:
+            case X11.XEventType.ConfigureNotify:
                 Point location = new(xevent.Configure.X, xevent.Configure.Y);
                 if (location != _lastLocation)
                 {
@@ -491,43 +503,72 @@ public sealed unsafe class XWindow : Window
                 }
                 break;
 
-            case X11.ClientMessage:
+            case X11.XEventType.ClientMessage:
                 HandleClientMessage(in xevent.ClientMessageEvent);
                 break;
 
-            case X11.SelectionNotify:
+            case X11.XEventType.SelectionNotify:
                 if (xevent.Selection.Selection == _xdndSelection)
                     HandleXdndSelectionNotify(in xevent.Selection);
                 break;
 
-            case X11.KeyPress:
+            case X11.XEventType.KeyPress:
                 {
                     var keyEvent = xevent.Key;
-                    var key = XInput.MapKeySym(X11.XLookupKeysym(ref keyEvent, 0));
-                    OnKeyDown(new(key, XInput.MapModifiers(keyEvent.State)));
-                    if (_isImeEnabled && _xic is not 0)
+                    bool isRepeat = _pendingRepeatKeycode == keyEvent.Keycode && _pendingRepeatTime == keyEvent.Time;
+                    if (isRepeat)
+                        _pendingRepeatKeycode = 0;
+
+                    nuint keySym = X11.XLookupKeysym(ref keyEvent, 0);
+                    var key = XInput.MapKeySym(keySym);
+                    OnKeyDown(new(key, XInput.MapModifiers(keyEvent.State), isRepeat));
+                    if (_isImeEnabled)
                     {
-                        byte* buffer = stackalloc byte[128];
-                        int len = X11.Xutf8LookupString(_xic, ref keyEvent, buffer, 128, out _, out int status);
-                        if (len > 0 && (status is 2 || status is 4))
+                        if (_dbusIme is not null)
                         {
-                            string text = System.Text.Encoding.UTF8.GetString(buffer, len);
-                            if (!string.IsNullOrEmpty(text))
-                                OnTextInput(new(text));
+                            _dbusIme.ProcessKeyEvent((uint)keySym, keyEvent.Keycode, keyEvent.State, isRelease: false);
+                        }
+                        else if (_xic is not 0)
+                        {
+                            byte* buffer = stackalloc byte[128];
+                            int len = X11.Xutf8LookupString(_xic, ref keyEvent, buffer, 128, out _, out int status);
+                            if (len > 0 && (status is 2 || status is 4))
+                            {
+                                string text = System.Text.Encoding.UTF8.GetString(buffer, len);
+                                if (!string.IsNullOrEmpty(text))
+                                    OnTextInput(new(text));
+                            }
                         }
                     }
                     break;
                 }
 
-            case X11.KeyRelease:
+            case X11.XEventType.KeyRelease:
                 {
                     var keyEvent = xevent.Key;
-                    var key = XInput.MapKeySym(X11.XLookupKeysym(ref keyEvent, 0));
+                    if (X11.XPending(_app.Display) > 0)
+                    {
+                        _ = X11.XPeekEvent(_app.Display, out var next);
+                        if (next.Type is X11.XEventType.KeyPress
+                            && next.Key.Keycode == keyEvent.Keycode
+                            && next.Key.Time == keyEvent.Time)
+                        {
+                            _pendingRepeatKeycode = keyEvent.Keycode;
+                            _pendingRepeatTime = keyEvent.Time;
+                            break;
+                        }
+                    }
+
+                    nuint keySym = X11.XLookupKeysym(ref keyEvent, 0);
+                    if (_isImeEnabled && _dbusIme is not null)
+                        _dbusIme.ProcessKeyEvent((uint)keySym, keyEvent.Keycode, keyEvent.State, isRelease: true);
+
+                    var key = XInput.MapKeySym(keySym);
                     OnKeyUp(new(key, XInput.MapModifiers(keyEvent.State)));
                     break;
                 }
 
-            case X11.ButtonPress:
+            case X11.XEventType.ButtonPress:
                 {
                     var btn = xevent.Button;
                     Point pos = new(btn.X, btn.Y);
@@ -545,7 +586,7 @@ public sealed unsafe class XWindow : Window
                     break;
                 }
 
-            case X11.ButtonRelease:
+            case X11.XEventType.ButtonRelease:
                 {
                     var btn = xevent.Button;
                     if (btn.Button is >= 4 and <= 7)
@@ -555,41 +596,49 @@ public sealed unsafe class XWindow : Window
                     break;
                 }
 
-            case X11.MotionNotify:
+            case X11.XEventType.MotionNotify:
                 OnMouseMove(new(new(xevent.Motion.X, xevent.Motion.Y), XInput.MapModifiers(xevent.Motion.State)));
                 break;
 
-            case X11.EnterNotify:
+            case X11.XEventType.EnterNotify:
                 OnMouseEnter(EventArgs.Empty);
                 break;
 
-            case X11.LeaveNotify:
+            case X11.XEventType.LeaveNotify:
                 OnMouseLeave(EventArgs.Empty);
                 break;
 
-            case X11.FocusIn:
-                if (_isImeEnabled && _xic is not 0)
-                    X11.XSetICFocus(_xic);
+            case X11.XEventType.FocusIn:
+                if (_isImeEnabled)
+                {
+                    if (_dbusIme is not null)
+                        _dbusIme.FocusIn();
+                    else if (_xic is not 0)
+                        X11.XSetICFocus(_xic);
+                }
                 OnGotFocus(EventArgs.Empty);
                 break;
 
-            case X11.FocusOut:
-                if (_xic is not 0)
+            case X11.XEventType.FocusOut:
+                if (_dbusIme is not null)
+                    _dbusIme.FocusOut();
+                else if (_xic is not 0)
                     X11.XUnsetICFocus(_xic);
                 OnLostFocus(EventArgs.Empty);
                 break;
 
-            case X11.PropertyNotify:
+            case X11.XEventType.PropertyNotify:
                 if (xevent.Property.Atom == _wmStateAtom)
                     UpdateStateFromWmState();
                 break;
 
-            case X11.DestroyNotify:
+            case X11.XEventType.DestroyNotify:
                 _app.Windows.TryRemove(_window, out _);
                 _window = 0;
                 _isVisible = false;
                 OnClosed(EventArgs.Empty);
                 break;
+            case X11.XEventType.SelectionRequest:
             default:
                 break;
         }
@@ -598,6 +647,12 @@ public sealed unsafe class XWindow : Window
     /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
+        if (disposing && _dbusIme is not null)
+        {
+            _dbusIme.Dispose();
+            _dbusIme = null;
+        }
+
         if (_xic is not 0)
         {
             X11.XDestroyIC(_xic);
@@ -693,10 +748,10 @@ public sealed unsafe class XWindow : Window
 
         X11.XEvent xevent = new()
         {
-            Type = X11.ClientMessage,
+            Type = X11.XEventType.ClientMessage,
             ClientMessageEvent = new()
             {
-                Type = X11.ClientMessage,
+                Type = (int)X11.XEventType.ClientMessage,
                 Display = _app.Display,
                 Window = _window,
                 MessageType = wmState,
@@ -825,10 +880,10 @@ public sealed unsafe class XWindow : Window
     {
         X11.XEvent xevent = new()
         {
-            Type = X11.ClientMessage,
+            Type = X11.XEventType.ClientMessage,
             ClientMessageEvent = new()
             {
-                Type = X11.ClientMessage,
+                Type = (int)X11.XEventType.ClientMessage,
                 Display = _app.Display,
                 Window = targetWindow,
                 MessageType = messageType,
@@ -953,6 +1008,15 @@ public sealed unsafe class XWindow : Window
                 return;
 
             _isImeEnabled = value;
+            if (_dbusIme is not null)
+            {
+                if (value)
+                    _dbusIme.FocusIn();
+                else
+                    _dbusIme.FocusOut();
+                return;
+            }
+
             if (_xic is 0)
                 return;
 
@@ -967,6 +1031,12 @@ public sealed unsafe class XWindow : Window
     public override void SetImePosition(Point position)
     {
         EnsureNotDestroyed();
+        if (_dbusIme is not null)
+        {
+            _dbusIme.SetCursorRect(position.X, position.Y);
+            return;
+        }
+
         if (_xic is 0)
             return;
 

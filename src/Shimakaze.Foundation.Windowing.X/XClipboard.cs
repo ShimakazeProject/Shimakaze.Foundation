@@ -182,7 +182,7 @@ internal sealed unsafe class XClipboard : IClipboard, IDisposable
         {
             Selection = new X11.XSelectionEvent
             {
-                Type = X11.SelectionNotify,
+                Type = (int)X11.XEventType.SelectionNotify,
                 SendEvent = 1,
                 Display = request.Display,
                 Requestor = request.Requestor,
@@ -253,7 +253,7 @@ internal sealed unsafe class XClipboard : IClipboard, IDisposable
         bool received = false;
         for (int i = 0; i < 500; i++)
         {
-            if (X11.XCheckTypedWindowEvent(display, _helperWindow, X11.SelectionNotify, out ev))
+            if (X11.XCheckTypedWindowEvent(display, _helperWindow, (int)X11.XEventType.SelectionNotify, out ev))
             {
                 received = true;
                 break;

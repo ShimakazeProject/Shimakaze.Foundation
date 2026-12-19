@@ -9,23 +9,26 @@ internal static unsafe partial class X11
     private const string XcursorLib = "libXcursor.so.1";
     private const string CLib = "libc";
 
-    public const int KeyPress = 2;
-    public const int KeyRelease = 3;
-    public const int ButtonPress = 4;
-    public const int ButtonRelease = 5;
-    public const int MotionNotify = 6;
-    public const int EnterNotify = 7;
-    public const int LeaveNotify = 8;
-    public const int FocusIn = 9;
-    public const int FocusOut = 10;
-    public const int PropertyNotify = 28;
-    public const int ClientMessage = 33;
-    public const int ConfigureNotify = 22;
-    public const int DestroyNotify = 17;
-    public const int MapNotify = 19;
-    public const int UnmapNotify = 18;
-    public const int SelectionRequest = 30;
-    public const int SelectionNotify = 31;
+    public enum XEventType : int
+    {
+        KeyPress = 2,
+        KeyRelease = 3,
+        ButtonPress = 4,
+        ButtonRelease = 5,
+        MotionNotify = 6,
+        EnterNotify = 7,
+        LeaveNotify = 8,
+        FocusIn = 9,
+        FocusOut = 10,
+        DestroyNotify = 17,
+        UnmapNotify = 18,
+        MapNotify = 19,
+        ConfigureNotify = 22,
+        PropertyNotify = 28,
+        SelectionRequest = 30,
+        SelectionNotify = 31,
+        ClientMessage = 33,
+    }
 
     public const nuint XA_ATOM = 4;
     public const nuint XA_CARDINAL = 6;
@@ -74,7 +77,7 @@ internal static unsafe partial class X11
     [StructLayout(LayoutKind.Explicit, Size = 192)]
     public struct XEvent
     {
-        [FieldOffset(0)] public int Type;
+        [FieldOffset(0)] public XEventType Type;
         [FieldOffset(0)] public XKeyEvent Key;
         [FieldOffset(0)] public XButtonEvent Button;
         [FieldOffset(0)] public XMotionEvent Motion;
@@ -302,6 +305,9 @@ internal static unsafe partial class X11
 
     [LibraryImport(X11Lib)]
     internal static partial int XNextEvent(nint display, out XEvent event_return);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XPeekEvent(nint display, out XEvent event_return);
 
     [LibraryImport(X11Lib)]
     internal static partial int XFlush(nint display);
