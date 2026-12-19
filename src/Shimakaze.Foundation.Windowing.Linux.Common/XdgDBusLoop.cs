@@ -20,7 +20,7 @@ public sealed class XdgDBusLoop : IDisposable
     private const string DBusPath = "/org/freedesktop/DBus";
     private const string DBusInterface = "org.freedesktop.DBus";
 
-    private static readonly Lock s_initLock = new();
+    private static readonly Lock InitLock = new();
     private static XdgDBusLoop? s_instance;
 
     private readonly CancellationTokenSource _cts = new();
@@ -38,7 +38,7 @@ public sealed class XdgDBusLoop : IDisposable
             if (instance is not null)
                 return instance;
 
-            lock (s_initLock)
+            lock (InitLock)
             {
                 instance = s_instance;
                 if (instance is not null)
