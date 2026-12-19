@@ -269,11 +269,12 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 
     private bool WaitForData(int pipeFd)
     {
+        WaylandClient.PollFd* pollFds = stackalloc WaylandClient.PollFd[2];
+
         while (true)
         {
             _ = WaylandClient.wl_display_dispatch_pending(_application.Display);
 
-            WaylandClient.PollFd* pollFds = stackalloc WaylandClient.PollFd[2];
             pollFds[0].Fd = pipeFd;
             pollFds[0].Events = PollIn;
             pollFds[1].Fd = WaylandClient.wl_display_get_fd(_application.Display);
