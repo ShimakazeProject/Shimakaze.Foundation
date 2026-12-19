@@ -54,6 +54,7 @@ public sealed unsafe class WaylandApplication : Application
     private WaylandWindow? _keyboardWindow;
     private WaylandWindow? _imeWindow;
     private bool _imeComposing;
+    private bool _disposed;
     private string? _pendingPreeditText;
     private int _pendingPreeditCursor;
     private string? _pendingCommitText;
@@ -214,6 +215,10 @@ public sealed unsafe class WaylandApplication : Application
     /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
+        if (_disposed)
+            return;
+
+        _disposed = true;
         if (disposing)
         {
             foreach (XdgGlobalShortcuts.ShortcutRegistration registration in _hotkeyRegistrations.Values)

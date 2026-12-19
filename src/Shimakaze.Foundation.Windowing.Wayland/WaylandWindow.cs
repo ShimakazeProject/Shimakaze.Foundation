@@ -35,6 +35,7 @@ public sealed unsafe partial class WaylandWindow : Window
     private int _bufferHeight;
     private bool _configured;
     private bool _inConfigure;
+    private bool _disposed;
     private string _title;
     private LogicalSize _size;
     private LogicalSize _minSize;
@@ -547,6 +548,10 @@ public sealed unsafe partial class WaylandWindow : Window
     /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
+        if (_disposed)
+            return;
+
+        _disposed = true;
         DestroyCustomCursor();
         DestroyBuffer();
 

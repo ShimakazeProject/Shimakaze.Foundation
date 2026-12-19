@@ -29,6 +29,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     private readonly nint* _dataSourceListener;
     private readonly Dictionary<nint, HashSet<string>> _offerMimeTypes = [];
     private readonly Dictionary<string, byte[]> _pendingData = [];
+    private bool _disposed;
 
     private nint _dataDevice;
     private nint _currentOffer;
@@ -172,6 +173,10 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
+        if (_disposed)
+            return;
+
+        _disposed = true;
         if (_currentOffer is not 0)
         {
             WaylandClient.wl_proxy_destroy(_currentOffer);
