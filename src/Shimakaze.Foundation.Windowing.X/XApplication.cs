@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -24,8 +23,7 @@ public sealed class XApplication : Application
     private readonly XClipboard _clipboard;
     private readonly Dictionary<int, (int KeyCode, uint Modifiers, Key Key, KeyModifiers KeyModifiers)> _hotkeys = [];
     internal readonly ConcurrentDictionary<nuint, XWindow> Windows = new();
-    private Process? _themeMonitorProcess;
-    private SystemTheme _lastTheme;
+    private readonly XdgPortalTheme _themeMonitor;
 
     /// <inheritdoc />
     public override IClipboard? Clipboard => _clipboard;
@@ -38,37 +36,10 @@ public sealed class XApplication : Application
 
     /// <inheritdoc />
     public override ITrayIcon? CreateTrayIcon()
-        => new XdgTrayIcon(Dispatcher);
+        => new XdgTrayIcon();
 
     /// <inheritdoc />
-    public override SystemTheme SystemTheme
-    {
-        get
-        {
-            string? colorScheme = RunGSettings("get org.gnome.desktop.interface color-scheme");
-            if (colorScheme is not null)
-            {
-                if (colorScheme.Contains("prefer-dark", StringComparison.OrdinalIgnoreCase))
-                    return SystemTheme.Dark;
-
-                if (colorScheme.Contains("prefer-light", StringComparison.OrdinalIgnoreCase)
-                    || colorScheme.Contains("default", StringComparison.OrdinalIgnoreCase))
-                {
-                    return SystemTheme.Light;
-                }
-            }
-
-            string? gtkTheme = RunGSettings("get org.gnome.desktop.interface gtk-theme");
-            if (gtkTheme is not null)
-            {
-                return gtkTheme.Contains("dark", StringComparison.OrdinalIgnoreCase)
-                    ? SystemTheme.Dark
-                    : SystemTheme.Light;
-            }
-
-            return SystemTheme.Unknown;
-        }
-    }
+    public override SystemTheme SystemTheme => XdgPortalTheme.GetCurrentTheme();
 
     /// <summary>
     /// 获取当前应用程序关联的 X11 Display 句柄。
@@ -95,8 +66,7 @@ public sealed class XApplication : Application
         _ = X11.setlocale(0, string.Empty);
         _ = X11.XSetLocaleModifiers(string.Empty);
         InputMethod = X11.XOpenIM(Display, 0, 0, 0);
-        _lastTheme = SystemTheme;
-        StartThemeMonitor();
+        _themeMonitor = new(theme => OnSystemThemeChanged(new(theme)));
     }
 
     /// <summary>
@@ -270,7 +240,7 @@ public sealed class XApplication : Application
     {
         if (disposing)
         {
-            StopThemeMonitor();
+            _themeMonitor.Dispose();
             _clipboard.Dispose();
             _cancellationTokenSource.Dispose();
         }
@@ -334,108 +304,5 @@ public sealed class XApplication : Application
         if (key is Key.Backspace)
             return 0xFF08;
         return 0;
-    }
-
-    private void StartThemeMonitor()
-    {
-        try
-        {
-            ProcessStartInfo startInfo = new("gsettings", "monitor org.gnome.desktop.interface")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            var process = Process.Start(startInfo);
-            if (process is null)
-                return;
-
-            _themeMonitorProcess = process;
-            Thread thread = new(() =>
-            {
-                try
-                {
-                    while (!_cancellationTokenSource.IsCancellationRequested && !process.HasExited)
-                    {
-                        string? line = process.StandardOutput.ReadLine();
-                        if (line is null)
-                            break;
-
-                        if (line.StartsWith("color-scheme:", StringComparison.OrdinalIgnoreCase)
-                            || line.StartsWith("gtk-theme:", StringComparison.OrdinalIgnoreCase))
-                        {
-                            var current = SystemTheme;
-                            if (current != _lastTheme)
-                            {
-                                _lastTheme = current;
-                                _ = Dispatcher.InvokeAsync(DispatcherPriority.Normal, () => OnSystemThemeChanged(new(current)));
-                            }
-                        }
-                    }
-                }
-                catch
-                {
-                    // Monitor stopped during shutdown.
-                }
-            })
-            {
-                IsBackground = true,
-                Name = "X11 Theme Monitor"
-            };
-            thread.Start();
-        }
-        catch
-        {
-            // gsettings not available on this desktop.
-        }
-    }
-
-    private void StopThemeMonitor()
-    {
-        var process = Interlocked.Exchange(ref _themeMonitorProcess, null);
-        if (process is null)
-            return;
-
-        try
-        {
-            if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
-        }
-        catch
-        {
-            // Ignore shutdown races.
-        }
-        finally
-        {
-            process.Dispose();
-        }
-    }
-
-    private static string? RunGSettings(string arguments)
-    {
-        try
-        {
-            ProcessStartInfo startInfo = new("gsettings", arguments)
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            using var process = Process.Start(startInfo);
-            if (process is null)
-                return null;
-
-            string output = process.StandardOutput.ReadToEnd().Trim();
-            process.WaitForExit();
-            return process.ExitCode is 0 ? output : null;
-        }
-        catch
-        {
-            return null;
-        }
     }
 }

@@ -16,48 +16,22 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
     /// </summary>
     public static XdgPortalFileDialog Instance { get; } = new();
 
-    IReadOnlyList<string> IFileDialog.OpenFile(Window? owner, OpenFileDialogOptions options)
-        => OpenFile(options);
-
-    string? IFileDialog.SaveFile(Window? owner, SaveFileDialogOptions options)
-        => SaveFile(options);
-
-    string? IFileDialog.PickFolder(Window? owner, FolderPickerOptions options)
-        => PickFolder(options);
-    private const int DbusBusSession = 0;
-    private const int DbusTypeBoolean = 'b';
-    private const int DbusTypeString = 's';
-    private const int DbusTypeArray = 'a';
-    private const int DbusTypeVariant = 'v';
-    private const int DbusTypeDictEntry = 'e';
-    private const int DbusTypeUint32 = 'u';
-
     private const string PortalDest = "org.freedesktop.portal.Desktop";
     private const string PortalPath = "/org/freedesktop/portal/desktop";
     private const string FileChooserInterface = "org.freedesktop.portal.FileChooser";
     private const string RequestInterface = "org.freedesktop.portal.Request";
 
-    /// <summary>
-    /// 打开文件选择对话框。
-    /// </summary>
-    /// <param name="options">打开文件对话框选项。</param>
-    /// <returns>用户选择的文件路径列表。</returns>
-    public static IReadOnlyList<string> OpenFile(OpenFileDialogOptions options)
-    {
-        return CallFileChooser(
+    /// <inheritdoc />
+    public IReadOnlyList<string> OpenFile(Window? owner, OpenFileDialogOptions options)
+        => CallFileChooser(
             "OpenFile",
             options.Title ?? "Open File",
             multiple: options.AllowMultiple,
             directory: false,
             currentName: null) ?? [];
-    }
 
-    /// <summary>
-    /// 打开保存文件对话框。
-    /// </summary>
-    /// <param name="options">保存文件对话框选项。</param>
-    /// <returns>用户选择的保存路径，取消时返回 <see langword="null"/>。</returns>
-    public static string? SaveFile(SaveFileDialogOptions options)
+    /// <inheritdoc />
+    public string? SaveFile(Window? owner, SaveFileDialogOptions options)
     {
         var uris = CallFileChooser(
             "SaveFile",
@@ -68,12 +42,8 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
         return uris is { Count: > 0 } ? uris[0] : null;
     }
 
-    /// <summary>
-    /// 打开文件夹选择对话框。
-    /// </summary>
-    /// <param name="options">文件夹选择对话框选项。</param>
-    /// <returns>用户选择的文件夹路径，取消时返回 <see langword="null"/>。</returns>
-    public static string? PickFolder(FolderPickerOptions options)
+    /// <inheritdoc />
+    public string? PickFolder(Window? owner, FolderPickerOptions options)
     {
         var uris = CallFileChooser(
             "OpenFile",
@@ -91,20 +61,7 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
         bool directory,
         string? currentName)
     {
-        if (!OperatingSystem.IsLinux())
-            return null;
-
-        nint conn;
-        try
-        {
-            conn = LibDBus.dbus_bus_get(DbusBusSession, 0);
-        }
-        catch (DllNotFoundException)
-        {
-            return null;
-        }
-
-        if (conn is 0)
+        if (!OperatingSystem.IsLinux() || !XdgDBusLoop.Instance.IsConnected)
             return null;
 
         string token = $"shimakaze_{Environment.ProcessId}_{Environment.TickCount64}";
@@ -112,6 +69,24 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
         if (msg is 0)
             return null;
 
+        var tcs = new System.Threading.Tasks.TaskCompletionSource<IReadOnlyList<string>?>(
+            System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+        string? requestPath = null;
+
+        void OnMessage(object? sender, nint incoming)
+        {
+            if (requestPath is null)
+                return;
+
+            if (LibDBus.dbus_message_is_signal(incoming, RequestInterface, "Response") is not 0)
+            {
+                string? path = Marshal.PtrToStringUTF8(LibDBus.dbus_message_get_path(incoming));
+                if (path == requestPath)
+                    tcs.TrySetResult(ParseResponseUris(incoming));
+            }
+        }
+
+        XdgDBusLoop.Instance.MessageReceived += OnMessage;
         try
         {
             LibDBus.dbus_message_iter_init_append(msg, out var iter);
@@ -122,7 +97,7 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
             AppendString(iter, title);
 
             // options (a{sv})
-            LibDBus.dbus_message_iter_open_container(iter, DbusTypeArray, "{sv}", out var dict);
+            LibDBus.dbus_message_iter_open_container(iter, LibDBus.TypeArray, "{sv}", out var dict);
             AppendDictString(dict, "handle_token", token);
             if (multiple)
                 AppendDictBool(dict, "multiple", true);
@@ -132,46 +107,23 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
                 AppendDictString(dict, "current_name", currentName);
             LibDBus.dbus_message_iter_close_container(iter, dict);
 
-            nint reply = LibDBus.dbus_connection_send_with_reply_and_block(conn, msg, 5000, 0);
+            nint reply = XdgDBusLoop.Instance.SendWithReplyAndBlock(msg, 5000);
             if (reply is 0)
                 return null;
 
-            string? requestPath = ReadFirstString(reply);
+            requestPath = ReadFirstString(reply);
             LibDBus.dbus_message_unref(reply);
             if (string.IsNullOrEmpty(requestPath))
                 return null;
 
-            LibDBus.dbus_bus_add_match(
-                conn,
-                $"type='signal',interface='{RequestInterface}',member='Response',path='{requestPath}'",
-                0);
-            LibDBus.dbus_connection_flush(conn);
+            XdgDBusLoop.Instance.AddMatch(
+                $"type='signal',interface='{RequestInterface}',member='Response',path='{requestPath}'");
 
-            while (LibDBus.dbus_connection_read_write_dispatch(conn, 100) is not 0)
-            {
-                nint incoming = LibDBus.dbus_connection_pop_message(conn);
-                while (incoming is not 0)
-                {
-                    if (LibDBus.dbus_message_is_signal(incoming, RequestInterface, "Response") is not 0)
-                    {
-                        string? path = Marshal.PtrToStringUTF8(LibDBus.dbus_message_get_path(incoming));
-                        if (path == requestPath)
-                        {
-                            IReadOnlyList<string>? result = ParseResponseUris(incoming);
-                            LibDBus.dbus_message_unref(incoming);
-                            return result;
-                        }
-                    }
-
-                    LibDBus.dbus_message_unref(incoming);
-                    incoming = LibDBus.dbus_connection_pop_message(conn);
-                }
-            }
-
-            return null;
+            return tcs.Task.GetAwaiter().GetResult();
         }
         finally
         {
+            XdgDBusLoop.Instance.MessageReceived -= OnMessage;
             LibDBus.dbus_message_unref(msg);
         }
     }
@@ -181,7 +133,7 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
         if (LibDBus.dbus_message_iter_init(msg, out var iter) is 0)
             return null;
 
-        if (LibDBus.dbus_message_iter_get_arg_type(iter) != DbusTypeUint32)
+        if (LibDBus.dbus_message_iter_get_arg_type(iter) != LibDBus.TypeUint32)
             return null;
 
         uint responseCode = 0;
@@ -189,13 +141,13 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
         if (responseCode is not 0)
             return null;
 
-        if (LibDBus.dbus_message_iter_next(iter) is 0 || LibDBus.dbus_message_iter_get_arg_type(iter) != DbusTypeArray)
+        if (LibDBus.dbus_message_iter_next(iter) is 0 || LibDBus.dbus_message_iter_get_arg_type(iter) != LibDBus.TypeArray)
             return null;
 
         LibDBus.dbus_message_iter_recurse(iter, out var dict);
 
         List<string> results = [];
-        while (LibDBus.dbus_message_iter_get_arg_type(dict) == DbusTypeDictEntry)
+        while (LibDBus.dbus_message_iter_get_arg_type(dict) == LibDBus.TypeDictEntry)
         {
             LibDBus.dbus_message_iter_recurse(dict, out var entry);
 
@@ -203,13 +155,13 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
             LibDBus.dbus_message_iter_get_basic(entry, (nint)(&keyPtr));
             string? key = Marshal.PtrToStringUTF8(keyPtr);
 
-            if (key is "uris" && LibDBus.dbus_message_iter_next(entry) is not 0 && LibDBus.dbus_message_iter_get_arg_type(entry) == DbusTypeVariant)
+            if (key is "uris" && LibDBus.dbus_message_iter_next(entry) is not 0 && LibDBus.dbus_message_iter_get_arg_type(entry) == LibDBus.TypeVariant)
             {
                 LibDBus.dbus_message_iter_recurse(entry, out var variant);
-                if (LibDBus.dbus_message_iter_get_arg_type(variant) == DbusTypeArray)
+                if (LibDBus.dbus_message_iter_get_arg_type(variant) == LibDBus.TypeArray)
                 {
                     LibDBus.dbus_message_iter_recurse(variant, out var arr);
-                    while (LibDBus.dbus_message_iter_get_arg_type(arr) == DbusTypeString)
+                    while (LibDBus.dbus_message_iter_get_arg_type(arr) == LibDBus.TypeString)
                     {
                         nint uriPtr = 0;
                         LibDBus.dbus_message_iter_get_basic(arr, (nint)(&uriPtr));
@@ -244,15 +196,15 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
         fixed (byte* p = utf8)
         {
             byte* ptr = p;
-            LibDBus.dbus_message_iter_append_basic(iter, DbusTypeString, (nint)(&ptr));
+            LibDBus.dbus_message_iter_append_basic(iter, LibDBus.TypeString, (nint)(&ptr));
         }
     }
 
     private static void AppendDictString(in LibDBus.DBusMessageIter dict, string key, string value)
     {
-        LibDBus.dbus_message_iter_open_container(dict, DbusTypeDictEntry, null, out var entry);
+        LibDBus.dbus_message_iter_open_container(dict, LibDBus.TypeDictEntry, null, out var entry);
         AppendString(entry, key);
-        LibDBus.dbus_message_iter_open_container(entry, DbusTypeVariant, "s", out var variant);
+        LibDBus.dbus_message_iter_open_container(entry, LibDBus.TypeVariant, "s", out var variant);
         AppendString(variant, value);
         LibDBus.dbus_message_iter_close_container(entry, variant);
         LibDBus.dbus_message_iter_close_container(dict, entry);
@@ -260,11 +212,11 @@ public sealed partial class XdgPortalFileDialog : IFileDialog
 
     private static unsafe void AppendDictBool(in LibDBus.DBusMessageIter dict, string key, bool value)
     {
-        LibDBus.dbus_message_iter_open_container(dict, DbusTypeDictEntry, null, out var entry);
+        LibDBus.dbus_message_iter_open_container(dict, LibDBus.TypeDictEntry, null, out var entry);
         AppendString(entry, key);
-        LibDBus.dbus_message_iter_open_container(entry, DbusTypeVariant, "b", out var variant);
+        LibDBus.dbus_message_iter_open_container(entry, LibDBus.TypeVariant, "b", out var variant);
         int b = value ? 1 : 0;
-        LibDBus.dbus_message_iter_append_basic(variant, DbusTypeBoolean, (nint)(&b));
+        LibDBus.dbus_message_iter_append_basic(variant, LibDBus.TypeBoolean, (nint)(&b));
         LibDBus.dbus_message_iter_close_container(entry, variant);
         LibDBus.dbus_message_iter_close_container(dict, entry);
     }

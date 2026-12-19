@@ -39,6 +39,18 @@ internal static partial class LibDBus
     [LibraryImport(LibDBusName)]
     public static partial nint dbus_bus_get(int type, nint error);
 
+    [LibraryImport(LibDBusName)]
+    public static partial nint dbus_bus_get_private(int type, nint error);
+
+    [LibraryImport(LibDBusName)]
+    public static partial void dbus_connection_set_exit_on_disconnect(nint connection, int exitOnDisconnect);
+
+    [LibraryImport(LibDBusName)]
+    public static partial void dbus_connection_close(nint connection);
+
+    [LibraryImport(LibDBusName)]
+    public static partial void dbus_connection_unref(nint connection);
+
     [LibraryImport(LibDBusName, StringMarshalling = StringMarshalling.Utf8)]
     public static partial int dbus_bus_request_name(nint connection, string name, uint flags, nint error);
 

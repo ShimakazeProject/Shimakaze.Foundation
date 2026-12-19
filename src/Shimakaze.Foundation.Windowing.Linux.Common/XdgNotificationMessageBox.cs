@@ -18,36 +18,17 @@ public sealed partial class XdgNotificationMessageBox : IMessageBox
     /// </summary>
     public static XdgNotificationMessageBox Instance { get; } = new();
 
-    MessageBoxResult IMessageBox.Show(
-        Window? owner,
-        string message,
-        string title,
-        MessageBoxButtons buttons,
-        MessageBoxIcon icon)
-        => Show(message, title, buttons, icon);
-    private const int DbusBusSession = 0;
-    private const int DbusTypeString = 's';
-    private const int DbusTypeArray = 'a';
-    private const int DbusTypeUint32 = 'u';
-    private const int DbusTypeInt32 = 'i';
-
     private const string NotifyDest = "org.freedesktop.Notifications";
     private const string NotifyPath = "/org/freedesktop/Notifications";
     private const string NotifyInterface = "org.freedesktop.Notifications";
 
-    /// <summary>
-    /// 显示系统通知消息框并等待用户选择结果。
-    /// </summary>
-    /// <param name="message">消息正文。</param>
-    /// <param name="title">消息标题。</param>
-    /// <param name="buttons">按钮组合。</param>
-    /// <param name="icon">消息图标。</param>
-    /// <returns>用户的选择结果。</returns>
-    public static MessageBoxResult Show(
+    /// <inheritdoc />
+    public MessageBoxResult Show(
+        Window? owner,
         string message,
-        string title,
-        MessageBoxButtons buttons,
-        MessageBoxIcon icon)
+        string title = "",
+        MessageBoxButtons buttons = MessageBoxButtons.Ok,
+        MessageBoxIcon icon = MessageBoxIcon.None)
     {
         if (!OperatingSystem.IsLinux())
             return MessageBoxResult.None;
@@ -74,36 +55,47 @@ public sealed partial class XdgNotificationMessageBox : IMessageBox
         MessageBoxButtons buttons,
         MessageBoxIcon icon)
     {
-        nint conn;
-        try
-        {
-            conn = LibDBus.dbus_bus_get(DbusBusSession, 0);
-        }
-        catch (DllNotFoundException)
-        {
-            return MessageBoxResult.None;
-        }
-
-        if (conn is 0)
+        if (!XdgDBusLoop.Instance.IsConnected)
             return MessageBoxResult.None;
 
         nint msg = LibDBus.dbus_message_new_method_call(NotifyDest, NotifyPath, NotifyInterface, "Notify");
         if (msg is 0)
             return MessageBoxResult.None;
 
+        TaskCompletionSource<MessageBoxResult> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        uint notificationId = 0;
+
+        void OnMessage(object? sender, nint incoming)
+        {
+            if (notificationId is 0)
+                return;
+
+            if (LibDBus.dbus_message_is_signal(incoming, NotifyInterface, "ActionInvoked") is not 0)
+            {
+                if (TryReadActionInvoked(incoming, notificationId, out string? actionKey))
+                    tcs.TrySetResult(MapActionResult(actionKey));
+            }
+            else if (LibDBus.dbus_message_is_signal(incoming, NotifyInterface, "NotificationClosed") is not 0)
+            {
+                if (ReadFirstUint32(incoming) == notificationId)
+                    tcs.TrySetResult(MessageBoxResult.None);
+            }
+        }
+
+        XdgDBusLoop.Instance.MessageReceived += OnMessage;
         try
         {
             LibDBus.dbus_message_iter_init_append(msg, out var iter);
 
             AppendString(iter, "Shimakaze.Foundation"); // app_name (s)
             uint replacesId = 0;
-            LibDBus.dbus_message_iter_append_basic(iter, DbusTypeUint32, (nint)(&replacesId)); // replaces_id (u)
+            LibDBus.dbus_message_iter_append_basic(iter, LibDBus.TypeUint32, (nint)(&replacesId)); // replaces_id (u)
             AppendString(iter, MapIconName(icon)); // app_icon (s)
             AppendString(iter, string.IsNullOrEmpty(title) ? "Message" : title); // summary (s)
             AppendString(iter, message); // body (s)
 
             // actions (as): alternating [key, label, key, label, ...]
-            LibDBus.dbus_message_iter_open_container(iter, DbusTypeArray, "s", out var actions);
+            LibDBus.dbus_message_iter_open_container(iter, LibDBus.TypeArray, "s", out var actions);
             foreach ((string key, string label) in GetActionPairs(buttons))
             {
                 AppendString(actions, key);
@@ -112,56 +104,29 @@ public sealed partial class XdgNotificationMessageBox : IMessageBox
             LibDBus.dbus_message_iter_close_container(iter, actions);
 
             // hints (a{sv})
-            LibDBus.dbus_message_iter_open_container(iter, DbusTypeArray, "{sv}", out var hints);
+            LibDBus.dbus_message_iter_open_container(iter, LibDBus.TypeArray, "{sv}", out var hints);
             LibDBus.dbus_message_iter_close_container(iter, hints);
 
             int timeout = 0; // 0 = never expire until user interacts
-            LibDBus.dbus_message_iter_append_basic(iter, DbusTypeInt32, (nint)(&timeout));
+            LibDBus.dbus_message_iter_append_basic(iter, LibDBus.TypeInt32, (nint)(&timeout));
 
-            nint reply = LibDBus.dbus_connection_send_with_reply_and_block(conn, msg, 5000, 0);
+            nint reply = XdgDBusLoop.Instance.SendWithReplyAndBlock(msg, 5000);
             if (reply is 0)
                 return MessageBoxResult.None;
 
-            uint notificationId = ReadFirstUint32(reply);
+            notificationId = ReadFirstUint32(reply);
             LibDBus.dbus_message_unref(reply);
             if (notificationId is 0)
                 return MessageBoxResult.None;
 
-            LibDBus.dbus_bus_add_match(conn, $"type='signal',interface='{NotifyInterface}',member='ActionInvoked'", 0);
-            LibDBus.dbus_bus_add_match(conn, $"type='signal',interface='{NotifyInterface}',member='NotificationClosed'", 0);
-            LibDBus.dbus_connection_flush(conn);
+            XdgDBusLoop.Instance.AddMatch($"type='signal',interface='{NotifyInterface}',member='ActionInvoked'");
+            XdgDBusLoop.Instance.AddMatch($"type='signal',interface='{NotifyInterface}',member='NotificationClosed'");
 
-            while (LibDBus.dbus_connection_read_write_dispatch(conn, 100) is not 0)
-            {
-                nint incoming = LibDBus.dbus_connection_pop_message(conn);
-                while (incoming is not 0)
-                {
-                    if (LibDBus.dbus_message_is_signal(incoming, NotifyInterface, "ActionInvoked") is not 0)
-                    {
-                        if (TryReadActionInvoked(incoming, notificationId, out string? actionKey))
-                        {
-                            LibDBus.dbus_message_unref(incoming);
-                            return MapActionResult(actionKey);
-                        }
-                    }
-                    else if (LibDBus.dbus_message_is_signal(incoming, NotifyInterface, "NotificationClosed") is not 0)
-                    {
-                        if (ReadFirstUint32(incoming) == notificationId)
-                        {
-                            LibDBus.dbus_message_unref(incoming);
-                            return MessageBoxResult.None;
-                        }
-                    }
-
-                    LibDBus.dbus_message_unref(incoming);
-                    incoming = LibDBus.dbus_connection_pop_message(conn);
-                }
-            }
-
-            return MessageBoxResult.None;
+            return tcs.Task.GetAwaiter().GetResult();
         }
         finally
         {
+            XdgDBusLoop.Instance.MessageReceived -= OnMessage;
             LibDBus.dbus_message_unref(msg);
         }
     }
@@ -200,7 +165,7 @@ public sealed partial class XdgNotificationMessageBox : IMessageBox
 
     private static unsafe uint ReadFirstUint32(nint msg)
     {
-        if (LibDBus.dbus_message_iter_init(msg, out var iter) is 0 || LibDBus.dbus_message_iter_get_arg_type(iter) != DbusTypeUint32)
+        if (LibDBus.dbus_message_iter_init(msg, out var iter) is 0 || LibDBus.dbus_message_iter_get_arg_type(iter) != LibDBus.TypeUint32)
             return 0;
 
         uint value = 0;
@@ -211,7 +176,7 @@ public sealed partial class XdgNotificationMessageBox : IMessageBox
     private static unsafe bool TryReadActionInvoked(nint msg, uint expectedId, out string? actionKey)
     {
         actionKey = null;
-        if (LibDBus.dbus_message_iter_init(msg, out var iter) is 0 || LibDBus.dbus_message_iter_get_arg_type(iter) != DbusTypeUint32)
+        if (LibDBus.dbus_message_iter_init(msg, out var iter) is 0 || LibDBus.dbus_message_iter_get_arg_type(iter) != LibDBus.TypeUint32)
             return false;
 
         uint id = 0;
@@ -219,7 +184,7 @@ public sealed partial class XdgNotificationMessageBox : IMessageBox
         if (id != expectedId)
             return false;
 
-        if (LibDBus.dbus_message_iter_next(iter) is 0 || LibDBus.dbus_message_iter_get_arg_type(iter) != DbusTypeString)
+        if (LibDBus.dbus_message_iter_next(iter) is 0 || LibDBus.dbus_message_iter_get_arg_type(iter) != LibDBus.TypeString)
             return false;
 
         nint keyPtr = 0;
@@ -234,7 +199,7 @@ public sealed partial class XdgNotificationMessageBox : IMessageBox
         fixed (byte* p = utf8)
         {
             byte* ptr = p;
-            LibDBus.dbus_message_iter_append_basic(iter, DbusTypeString, (nint)(&ptr));
+            LibDBus.dbus_message_iter_append_basic(iter, LibDBus.TypeString, (nint)(&ptr));
         }
     }
 }
