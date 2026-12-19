@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
@@ -54,7 +54,7 @@ public sealed unsafe partial class Win32Window : Window
             int backdrop = (int)value;
             unsafe
             {
-                _ = PInvoke.DwmSetWindowAttribute(_hwnd, (DWMWINDOWATTRIBUTE)38, &backdrop, sizeof(int));
+                PInvoke.DwmSetWindowAttribute(_hwnd, (DWMWINDOWATTRIBUTE)38, &backdrop, sizeof(int));
             }
         }
     } = Win32SystemBackdrop.Auto;
@@ -493,13 +493,13 @@ public sealed unsafe partial class Win32Window : Window
             _isImeEnabled = value;
             if (value)
             {
-                _ = PInvoke.ImmAssociateContextEx(_hwnd, HIMC.Null, 0x0010u); // IACE_DEFAULT
+                PInvoke.ImmAssociateContextEx(_hwnd, HIMC.Null, 0x0010u); // IACE_DEFAULT
                 _tsfManager?.OnSetFocus();
             }
             else
             {
                 _tsfManager?.OnKillFocus();
-                _ = PInvoke.ImmAssociateContextEx(_hwnd, HIMC.Null, 0u);
+                PInvoke.ImmAssociateContextEx(_hwnd, HIMC.Null, 0u);
             }
         }
     }
@@ -776,7 +776,7 @@ public sealed unsafe partial class Win32Window : Window
                         dwFlags = TRACKMOUSEEVENT_FLAGS.TME_LEAVE,
                         hwndTrack = _hwnd,
                     };
-                    _ = PInvoke.TrackMouseEvent(ref tme);
+                    PInvoke.TrackMouseEvent(ref tme);
                     OnMouseEnter(EventArgs.Empty);
                 }
 
@@ -873,7 +873,7 @@ public sealed unsafe partial class Win32Window : Window
     {
         uint size = 0;
         uint headerSize = (uint)Unsafe.SizeOf<RAWINPUTHEADER>();
-        _ = PInvoke.GetRawInputData((HRAWINPUT)lParam.Value, RAW_INPUT_DATA_COMMAND_FLAGS.RID_INPUT, null, ref size, headerSize);
+        PInvoke.GetRawInputData((HRAWINPUT)lParam.Value, RAW_INPUT_DATA_COMMAND_FLAGS.RID_INPUT, null, ref size, headerSize);
         if (size is 0)
             return;
 
@@ -889,7 +889,7 @@ public sealed unsafe partial class Win32Window : Window
             if (raw->header.dwType is 0) // RIM_TYPEMOUSE
             {
                 PInvoke.GetCursorPos(out var pt);
-                _ = PInvoke.ScreenToClient(_hwnd, ref pt);
+                PInvoke.ScreenToClient(_hwnd, ref pt);
                 Point pos = new(pt.X, pt.Y);
                 var mouse = raw->data.mouse;
 

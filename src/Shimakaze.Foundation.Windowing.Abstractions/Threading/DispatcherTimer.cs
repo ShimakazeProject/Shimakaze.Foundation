@@ -143,7 +143,7 @@ public sealed class DispatcherTimer : IDisposable
                 return;
         }
 
-        _ = _dispatcher.InvokeAsync(_priority, OnTick);
+        _dispatcher.InvokeAsync(_priority, OnTick);
     }
 
     private void OnTick()
