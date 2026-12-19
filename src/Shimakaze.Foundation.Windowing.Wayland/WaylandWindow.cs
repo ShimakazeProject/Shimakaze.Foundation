@@ -24,6 +24,7 @@ public sealed unsafe partial class WaylandWindow : Window
     private nint _xdgSurface;
     private nint _xdgToplevel;
     private nint _decoration;
+    private readonly nint* _decorationListener;
     private nint _cursorSurface;
     private nint _cursorPool;
     private nint _cursorBuffer;
@@ -48,7 +49,6 @@ public sealed unsafe partial class WaylandWindow : Window
     private LogicalSize _maxSize;
     private bool _isVisible;
     private bool _isBorderless;
-    private bool _isTopMost;
     private bool _isFullscreen;
     private bool _isImeEnabled = true;
     private double _opacity = 1.0;
@@ -116,7 +116,11 @@ public sealed unsafe partial class WaylandWindow : Window
                 _xdgToplevel);
             if (_decoration is not 0)
             {
-                // 本库不绘制客户端装饰，请求合成器提供服务器端标题栏/最小化/最大化/关闭按钮。
+                _decorationListener = (nint*)NativeMemory.AllocZeroed((nuint)sizeof(nint));
+                _decorationListener[0] = (nint)(delegate* unmanaged[Cdecl]<nint, nint, uint, void>)&OnDecorationConfigure;
+                _ = WaylandClient.wl_proxy_add_listener(_decoration, _decorationListener, GCHandle.ToIntPtr(_selfHandle));
+
+                // 本库不绘制客户端装饰，默认请求合成器提供服务器端标题栏/最小化/最大化/关闭按钮。
                 WaylandClient.wl_proxy_marshal_flags(_decoration, 1, null, WaylandClient.wl_proxy_get_version(_decoration), 0, 2u);
             }
         }
@@ -153,7 +157,7 @@ public sealed unsafe partial class WaylandWindow : Window
     /// <inheritdoc />
     public override WindowCapabilities Capabilities =>
         WindowCapabilities.MinMaxSize
-        | WindowCapabilities.Borderless
+        | (_decoration is not 0 ? WindowCapabilities.Borderless : WindowCapabilities.None)
         | WindowCapabilities.Fullscreen
         | WindowCapabilities.CustomCursor
         | WindowCapabilities.Ime
@@ -228,22 +232,37 @@ public sealed unsafe partial class WaylandWindow : Window
         set
         {
             EnsureNotDestroyed();
+            // 合成器不支持 xdg-decoration 时无法取消服务器端装饰。
+            if (_decoration is 0)
+                return;
+            if (_isBorderless == value)
+                return;
+
             _isBorderless = value;
+            // 1 = client_side（本库不绘制装饰，即无边框），2 = server_side。
+            WaylandClient.wl_proxy_marshal_flags(
+                _decoration,
+                1,
+                null,
+                WaylandClient.wl_proxy_get_version(_decoration),
+                0,
+                value ? 1u : 2u);
+            _ = WaylandClient.wl_display_flush(_app.Display);
         }
     }
 
     /// <inheritdoc />
+    /// <remarks>Wayland 的普通 xdg_toplevel 窗口没有置顶协议，始终返回 <see langword="false"/> 且设置无效。</remarks>
     public override bool IsTopMost
     {
         get
         {
             EnsureNotDestroyed();
-            return _isTopMost;
+            return false;
         }
         set
         {
             EnsureNotDestroyed();
-            _isTopMost = value;
         }
     }
 
@@ -595,6 +614,8 @@ public sealed unsafe partial class WaylandWindow : Window
         NativeMemory.Free(_xdgSurfaceListener);
         NativeMemory.Free(_xdgToplevelListener);
         NativeMemory.Free(_bufferListener);
+        if (_decorationListener != null)
+            NativeMemory.Free(_decorationListener);
 
         if (_selfHandle.IsAllocated)
             _selfHandle.Free();

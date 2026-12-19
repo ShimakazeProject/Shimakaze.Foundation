@@ -81,6 +81,16 @@ public sealed unsafe partial class WaylandWindow
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnDecorationConfigure(nint data, nint decoration, uint mode)
+    {
+        if (GCHandle.FromIntPtr(data).Target is not WaylandWindow window)
+            return;
+
+        // mode: 1 = client_side（本库不绘制装饰，等同无边框），2 = server_side。
+        window._isBorderless = mode is 1u;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnXdgToplevelClose(nint data, nint xdgToplevel)
     {
         if (GCHandle.FromIntPtr(data).Target is WaylandWindow window)
