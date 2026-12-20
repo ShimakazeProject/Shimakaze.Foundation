@@ -20,7 +20,7 @@ public sealed unsafe partial class WaylandWindow : Window
     private const int ClientDecorationEdgeSize = 8;
 
     private readonly WaylandApplication _app;
-    private readonly GCHandle _selfHandle;
+    private GCHandle _selfHandle;
     private readonly nint* _xdgSurfaceListener;
     private readonly nint* _xdgToplevelListener;
 
@@ -297,7 +297,6 @@ public sealed unsafe partial class WaylandWindow : Window
         {
             EnsureNotDestroyed();
             _minSize = value;
-            DestroyCustomCursor();
 
             if (_xdgToplevel is not 0)
             {
@@ -326,7 +325,6 @@ public sealed unsafe partial class WaylandWindow : Window
         {
             EnsureNotDestroyed();
             _maxSize = value;
-            DestroyCustomCursor();
 
             if (_xdgToplevel is not 0)
             {
@@ -623,7 +621,10 @@ public sealed unsafe partial class WaylandWindow : Window
             NativeMemory.Free(_decorationListener);
 
         if (_selfHandle.IsAllocated)
+        {
             _selfHandle.Free();
+            _selfHandle = default;
+        }
 
         base.Dispose(disposing);
     }
@@ -648,21 +649,6 @@ public sealed unsafe partial class WaylandWindow : Window
             _cursorSurface = 0;
         }
     }
-
-    [LibraryImport("libc", EntryPoint = "memfd_create", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial int memfd_create(string name, uint flags);
-
-    [LibraryImport("libc", EntryPoint = "ftruncate")]
-    private static partial int ftruncate(int fd, nint length);
-
-    [LibraryImport("libc", EntryPoint = "mmap")]
-    private static partial nint mmap(nint addr, nuint length, int prot, int flags, int fd, nint offset);
-
-    [LibraryImport("libc", EntryPoint = "munmap")]
-    private static partial int munmap(nint addr, nuint length);
-
-    [LibraryImport("libc", EntryPoint = "close")]
-    private static partial int close(int fd);
 
     private void CommitSurface()
     {
@@ -918,4 +904,19 @@ public sealed unsafe partial class WaylandWindow : Window
         if (_isVisible && _configured)
             CommitSurface();
     }
+
+    [LibraryImport("libc", EntryPoint = "memfd_create", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int memfd_create(string name, uint flags);
+
+    [LibraryImport("libc", EntryPoint = "ftruncate")]
+    private static partial int ftruncate(int fd, nint length);
+
+    [LibraryImport("libc", EntryPoint = "mmap")]
+    private static partial nint mmap(nint addr, nuint length, int prot, int flags, int fd, nint offset);
+
+    [LibraryImport("libc", EntryPoint = "munmap")]
+    private static partial int munmap(nint addr, nuint length);
+
+    [LibraryImport("libc", EntryPoint = "close")]
+    private static partial int close(int fd);
 }

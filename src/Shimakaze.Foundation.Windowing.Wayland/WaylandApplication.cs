@@ -20,7 +20,10 @@ public sealed unsafe partial class WaylandApplication : Application
 {
     private readonly CancellationTokenSource _cancellationTokenSource = new();
     private const short PollIn = 0x0001;
-    private readonly GCHandle _selfHandle;
+    private const int EfdNonblock = 0x00000800;
+    private const int EfdCloexec = 0x00080000;
+    private GCHandle _selfHandle;
+    private int _wakeEventFd = -1;
     private readonly nint* _registryListener;
     private readonly nint* _xdgWmBaseListener;
     private readonly nint* _seatListener;
@@ -72,6 +75,15 @@ public sealed unsafe partial class WaylandApplication : Application
         Display = WaylandClient.wl_display_connect(null);
         if (Display is 0)
             throw new InvalidOperationException("无法连接到 Wayland 合成器。");
+
+        try
+        {
+            _wakeEventFd = WaylandClient.EventFd(0, EfdNonblock | EfdCloexec);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            _wakeEventFd = -1;
+        }
 
         _selfHandle = GCHandle.Alloc(this);
         Registry = WaylandClient.wl_proxy_marshal_flags(
@@ -170,7 +182,9 @@ public sealed unsafe partial class WaylandApplication : Application
     public static void Initialize()
         => WindowingPlatform.Register(
             "Wayland",
-            static () => OperatingSystem.IsLinux() && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")),
+            static () => OperatingSystem.IsLinux()
+                && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
+                && WaylandClient.IsAvailable(),
             static () => OperatingSystem.IsLinux()
                 ? new WaylandApplication()
                 : throw new PlatformNotSupportedException());
@@ -200,18 +214,42 @@ public sealed unsafe partial class WaylandApplication : Application
 
                 _ = WaylandClient.wl_display_flush(Display);
 
-                WaylandClient.PollFd pollFd = new()
+                WaylandClient.PollFd* pollFds = stackalloc WaylandClient.PollFd[2];
+                nuint nfds = 0;
+                pollFds[nfds++] = new()
                 {
                     Fd = WaylandClient.wl_display_get_fd(Display),
                     Events = PollIn,
                 };
-
-                if (WaylandClient.Poll(&pollFd, 1, worked ? 0 : 1) > 0)
+                if (_wakeEventFd >= 0)
                 {
-                    if (WaylandClient.wl_display_read_events(Display) < 0)
-                        return;
-                    if (WaylandClient.wl_display_dispatch_pending(Display) > 0)
-                        worked = true;
+                    pollFds[nfds++] = new()
+                    {
+                        Fd = _wakeEventFd,
+                        Events = PollIn,
+                    };
+                }
+
+                int timeout = worked ? 0 : (_wakeEventFd >= 0 ? -1 : 1);
+                if (WaylandClient.Poll(pollFds, nfds, timeout) > 0)
+                {
+                    if ((pollFds[0].Revents & PollIn) != 0)
+                    {
+                        if (WaylandClient.wl_display_read_events(Display) < 0)
+                            return;
+                        if (WaylandClient.wl_display_dispatch_pending(Display) > 0)
+                            worked = true;
+                    }
+                    else
+                    {
+                        WaylandClient.wl_display_cancel_read(Display);
+                    }
+
+                    if (nfds > 1 && (pollFds[1].Revents & PollIn) != 0)
+                    {
+                        ulong value = 0;
+                        _ = WaylandClient.Read(_wakeEventFd, &value, (nuint)sizeof(ulong));
+                    }
                 }
                 else
                 {
@@ -219,7 +257,7 @@ public sealed unsafe partial class WaylandApplication : Application
                 }
             }
 
-            if (!worked)
+            if (!worked && _wakeEventFd < 0)
                 Thread.Sleep(1);
         }
     }
@@ -227,6 +265,11 @@ public sealed unsafe partial class WaylandApplication : Application
     /// <inheritdoc />
     protected override void WakeUpMainLoop()
     {
+        if (_wakeEventFd >= 0)
+        {
+            ulong value = 1;
+            _ = WaylandClient.Write(_wakeEventFd, &value, (nuint)sizeof(ulong));
+        }
     }
 
     /// <inheritdoc />
@@ -294,6 +337,30 @@ public sealed unsafe partial class WaylandApplication : Application
             DecorationManager = 0;
         }
 
+        if (Pointer is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(Pointer);
+            Pointer = 0;
+        }
+
+        if (Keyboard is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(Keyboard);
+            Keyboard = 0;
+        }
+
+        if (Seat is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(Seat);
+            Seat = 0;
+        }
+
+        if (Shm is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(Shm);
+            Shm = 0;
+        }
+
         if (Registry is not 0)
         {
             WaylandClient.wl_proxy_destroy(Registry);
@@ -306,6 +373,12 @@ public sealed unsafe partial class WaylandApplication : Application
             Display = 0;
         }
 
+        if (_wakeEventFd >= 0)
+        {
+            _ = WaylandClient.Close(_wakeEventFd);
+            _wakeEventFd = -1;
+        }
+
         NativeMemory.Free(_registryListener);
         NativeMemory.Free(_xdgWmBaseListener);
         NativeMemory.Free(_seatListener);
@@ -315,7 +388,10 @@ public sealed unsafe partial class WaylandApplication : Application
         NativeMemory.Free(_textInputListener);
 
         if (_selfHandle.IsAllocated)
+        {
             _selfHandle.Free();
+            _selfHandle = default;
+        }
 
         base.Dispose(disposing);
     }

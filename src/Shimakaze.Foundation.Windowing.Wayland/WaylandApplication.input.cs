@@ -43,7 +43,7 @@ public sealed unsafe partial class WaylandApplication
                 window.RaiseMouseEnter();
             }
             app._pointerWindow = window;
-            app._pointerPosition = new(sx >> 8, sy >> 8);
+            app._pointerPosition = new(sx / 256.0, sy / 256.0);
         }
     }
 
@@ -68,7 +68,7 @@ public sealed unsafe partial class WaylandApplication
         if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app || app._pointerWindow is null)
             return;
 
-        app._pointerPosition = new(sx >> 8, sy >> 8);
+        app._pointerPosition = new(sx / 256.0, sy / 256.0);
         app._pointerWindow.UpdateClientSideHover(app._pointerPosition);
         app._pointerWindow.RaiseMouseMove(new(app._pointerPosition, app._modifiers));
     }

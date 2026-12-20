@@ -28,7 +28,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     private const short PollErr = 0x0008;
 
     private readonly WaylandApplication _application;
-    private readonly GCHandle _selfHandle;
+    private GCHandle _selfHandle;
     private readonly nint* _dataDeviceListener;
     private readonly nint* _dataOfferListener;
     private readonly nint* _dataSourceListener;
@@ -176,6 +176,77 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         SetData((PngMimeType, imageData));
     }
 
+    /// <inheritdoc />
+    public IEnumerable<ClipboardPayload> Get()
+    {
+        EnsureDataDevice();
+        if (_application.Display is 0)
+            return [];
+
+        _ = WaylandClient.wl_display_roundtrip(_application.Display);
+        if (_currentOffer is 0 || !_offers.TryGetValue(_currentOffer, out var state))
+            return [];
+
+        List<ClipboardPayload> results = [];
+        foreach (string mime in state.MimeTypes)
+        {
+            byte[]? bytes = ReceiveBytesFromOffer(_currentOffer, mime);
+            if (bytes is not null)
+                results.Add(new ClipboardPayload(mime, bytes));
+        }
+
+        return results;
+    }
+
+    /// <inheritdoc />
+    public void Set(params ReadOnlySpan<ClipboardPayload> payloads)
+    {
+        EnsureDataDevice();
+        if (_application.DataDeviceManager is 0 || _dataDevice is 0)
+            return;
+
+        _pendingData.Clear();
+        List<string> offeredMimes = [];
+        foreach (ClipboardPayload payload in payloads)
+        {
+            if (string.IsNullOrEmpty(payload.MediaType))
+                continue;
+
+            byte[] data = payload.Data.ToArray();
+            _pendingData[payload.MediaType] = data;
+            offeredMimes.Add(payload.MediaType);
+        }
+
+        if (_currentSource is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(_currentSource);
+            _currentSource = 0;
+        }
+
+        if (offeredMimes.Count is 0)
+        {
+            Clear();
+            return;
+        }
+
+        _currentSource = WaylandClient.wl_proxy_marshal_flags(
+            _application.DataDeviceManager,
+            0,
+            WaylandInterfaces.WlDataSource,
+            WaylandClient.wl_proxy_get_version(_application.DataDeviceManager),
+            0,
+            0);
+        if (_currentSource is 0)
+            return;
+
+        _ = WaylandClient.wl_proxy_add_listener(_currentSource, _dataSourceListener, GCHandle.ToIntPtr(_selfHandle));
+        foreach (string mimeType in offeredMimes)
+            WaylandClient.wl_proxy_marshal_flags(_currentSource, 0, null, WaylandClient.wl_proxy_get_version(_currentSource), 0, mimeType);
+
+        WaylandClient.wl_proxy_marshal_flags(_dataDevice, 1, null, WaylandClient.wl_proxy_get_version(_dataDevice), 0, _currentSource, _application.LastSerial);
+        _ = WaylandClient.wl_display_flush(_application.Display);
+    }
+
     /// <summary>
     /// 清空剪贴板内容。
     /// </summary>
@@ -238,7 +309,10 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         NativeMemory.Free(_dataSourceListener);
 
         if (_selfHandle.IsAllocated)
+        {
             _selfHandle.Free();
+            _selfHandle = default;
+        }
     }
 
     private byte[]? ReceiveBytes(params string[] candidateMimeTypes)
@@ -410,7 +484,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
         clipboard._dndSurface = surface;
         clipboard._dndSerial = serial;
         clipboard._dndSerialValid = id is not 0;
-        clipboard._dndPosition = new LogicalPoint(x >> 8, y >> 8);
+        clipboard._dndPosition = new LogicalPoint(x / 256.0, y / 256.0);
         if (id is 0)
             return;
 
@@ -443,7 +517,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     private static void OnDataDeviceMotion(nint data, nint dataDevice, uint time, int x, int y)
     {
         if (GCHandle.FromIntPtr(data).Target is WaylandClipboard clipboard)
-            clipboard._dndPosition = new LogicalPoint(x >> 8, y >> 8);
+            clipboard._dndPosition = new LogicalPoint(x / 256.0, y / 256.0);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -694,7 +768,15 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
                     while (offset < bytes.Length)
                     {
                         nint written = write(fd, ptr + offset, (nuint)(bytes.Length - offset));
-                        if (written <= 0)
+                        if (written < 0)
+                        {
+                            int err = Marshal.GetLastPInvokeError();
+                            if (err == 4) // EINTR
+                                continue;
+                            break; // EPIPE or other error
+                        }
+
+                        if (written == 0)
                             break;
 
                         offset += (int)written;
@@ -739,7 +821,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     [LibraryImport("libc", EntryPoint = "read", SetLastError = true)]
     private static partial nint read(int fd, byte* buf, nuint count);
 
-    [LibraryImport("libc", EntryPoint = "write")]
+    [LibraryImport("libc", EntryPoint = "write", SetLastError = true)]
     private static partial nint write(int fd, byte* buf, nuint count);
 
     [LibraryImport("libc", EntryPoint = "close")]
