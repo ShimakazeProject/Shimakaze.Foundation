@@ -961,56 +961,56 @@ public sealed unsafe partial class Win32Window : Window
                 var mouse = raw->data.mouse;
 
                 if (mouse.lLastX is not 0 || mouse.lLastY is not 0)
-                    OnMouseMove(new(pos, modifiers, mouse.lLastX, mouse.lLastY));
+                    OnMouseMove(new(pos, modifiers, mouse.lLastX, mouse.lLastY, InputMode.Raw));
 
                 ushort btnFlags = mouse.Anonymous.Anonymous.usButtonFlags;
                 if ((btnFlags & 0x0001) is not 0)
                 {
-                    OnMouseDown(new(MouseButton.Left, pos, modifiers));
+                    OnMouseDown(new(MouseButton.Left, pos, modifiers, InputMode.Raw));
                 }
                 if ((btnFlags & 0x0002) is not 0)
                 {
-                    OnMouseUp(new(MouseButton.Left, pos, modifiers));
+                    OnMouseUp(new(MouseButton.Left, pos, modifiers, InputMode.Raw));
                 }
                 if ((btnFlags & 0x0004) is not 0)
                 {
-                    OnMouseDown(new(MouseButton.Right, pos, modifiers));
+                    OnMouseDown(new(MouseButton.Right, pos, modifiers, InputMode.Raw));
                 }
                 if ((btnFlags & 0x0008) is not 0)
                 {
-                    OnMouseUp(new(MouseButton.Right, pos, modifiers));
+                    OnMouseUp(new(MouseButton.Right, pos, modifiers, InputMode.Raw));
                 }
                 if ((btnFlags & 0x0010) is not 0)
                 {
-                    OnMouseDown(new(MouseButton.Middle, pos, modifiers));
+                    OnMouseDown(new(MouseButton.Middle, pos, modifiers, InputMode.Raw));
                 }
                 if ((btnFlags & 0x0020) is not 0)
                 {
-                    OnMouseUp(new(MouseButton.Middle, pos, modifiers));
+                    OnMouseUp(new(MouseButton.Middle, pos, modifiers, InputMode.Raw));
                 }
                 if ((btnFlags & 0x0040) is not 0)
                 {
-                    OnMouseDown(new(MouseButton.XButton1, pos, modifiers));
+                    OnMouseDown(new(MouseButton.XButton1, pos, modifiers, InputMode.Raw));
                 }
                 if ((btnFlags & 0x0080) is not 0)
                 {
-                    OnMouseUp(new(MouseButton.XButton1, pos, modifiers));
+                    OnMouseUp(new(MouseButton.XButton1, pos, modifiers, InputMode.Raw));
                 }
                 if ((btnFlags & 0x0100) is not 0)
                 {
-                    OnMouseDown(new(MouseButton.XButton2, pos, modifiers));
+                    OnMouseDown(new(MouseButton.XButton2, pos, modifiers, InputMode.Raw));
                 }
                 if ((btnFlags & 0x0200) is not 0)
                 {
-                    OnMouseUp(new(MouseButton.XButton2, pos, modifiers));
+                    OnMouseUp(new(MouseButton.XButton2, pos, modifiers, InputMode.Raw));
                 }
                 if ((btnFlags & 0x0400) is not 0)
                 {
-                    OnMouseWheel(new(pos, 0, (short)mouse.Anonymous.Anonymous.usButtonData / 120f, modifiers));
+                    OnMouseWheel(new(pos, 0, (short)mouse.Anonymous.Anonymous.usButtonData / 120f, modifiers, InputMode.Raw));
                 }
                 if ((btnFlags & 0x0800) is not 0)
                 {
-                    OnMouseWheel(new(pos, (short)mouse.Anonymous.Anonymous.usButtonData / 120f, 0, modifiers));
+                    OnMouseWheel(new(pos, (short)mouse.Anonymous.Anonymous.usButtonData / 120f, 0, modifiers, InputMode.Raw));
                 }
             }
             else if (raw->header.dwType is 1) // RIM_TYPEKEYBOARD
@@ -1018,9 +1018,9 @@ public sealed unsafe partial class Win32Window : Window
                 var kb = raw->data.keyboard;
                 var key = Win32Input.MapKey(kb.VKey, (kb.Flags & 0x02) is not 0 ? 1 << 24 : 0);
                 if ((kb.Flags & 0x01) is not 0)
-                    OnKeyUp(new(key, modifiers));
+                    OnKeyUp(new(key, modifiers, source: InputMode.Raw));
                 else
-                    OnKeyDown(new(key, modifiers));
+                    OnKeyDown(new(key, modifiers, source: InputMode.Raw));
             }
         }
     }

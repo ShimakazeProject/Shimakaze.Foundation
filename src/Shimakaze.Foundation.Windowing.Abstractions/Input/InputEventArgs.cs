@@ -8,7 +8,8 @@ namespace Shimakaze.Foundation.Windowing.Input;
 /// <param name="key">触发事件的按键。</param>
 /// <param name="modifiers">当前按下的修饰键组合。</param>
 /// <param name="isRepeat">指示是否为按住不放产生的重复触发。</param>
-public sealed class KeyEventArgs(Key key, KeyModifiers modifiers, bool isRepeat = false) : EventArgs
+/// <param name="source">产生该事件的输入模式。</param>
+public sealed class KeyEventArgs(Key key, KeyModifiers modifiers, bool isRepeat = false, InputMode source = InputMode.Standard) : EventArgs
 {
     /// <summary>
     /// 获取触发事件的按键。
@@ -24,6 +25,11 @@ public sealed class KeyEventArgs(Key key, KeyModifiers modifiers, bool isRepeat 
     /// 获取一个值，该值指示是否为按住不放产生的重复触发。
     /// </summary>
     public bool IsRepeat { get; } = isRepeat;
+
+    /// <summary>
+    /// 获取产生该事件的输入模式（标准输入或原始输入）。
+    /// </summary>
+    public InputMode Source { get; } = source;
 }
 
 /// <summary>
@@ -32,7 +38,8 @@ public sealed class KeyEventArgs(Key key, KeyModifiers modifiers, bool isRepeat 
 /// <param name="button">触发事件的鼠标按键。</param>
 /// <param name="position">事件发生时鼠标相对于窗口客户区的坐标。</param>
 /// <param name="modifiers">当前按下的修饰键组合。</param>
-public sealed class MouseButtonEventArgs(MouseButton button, LogicalPoint position, KeyModifiers modifiers) : EventArgs
+/// <param name="source">产生该事件的输入模式。</param>
+public sealed class MouseButtonEventArgs(MouseButton button, LogicalPoint position, KeyModifiers modifiers, InputMode source = InputMode.Standard) : EventArgs
 {
     /// <summary>
     /// 获取触发事件的鼠标按键。
@@ -48,6 +55,11 @@ public sealed class MouseButtonEventArgs(MouseButton button, LogicalPoint positi
     /// 获取当前按下的修饰键组合。
     /// </summary>
     public KeyModifiers Modifiers { get; } = modifiers;
+
+    /// <summary>
+    /// 获取产生该事件的输入模式（标准输入或原始输入）。
+    /// </summary>
+    public InputMode Source { get; } = source;
 }
 
 /// <summary>
@@ -57,7 +69,8 @@ public sealed class MouseButtonEventArgs(MouseButton button, LogicalPoint positi
 /// <param name="modifiers">当前按下的修饰键组合。</param>
 /// <param name="deltaX">水平相对位移（原始输入模式下有效）。</param>
 /// <param name="deltaY">垂直相对位移（原始输入模式下有效）。</param>
-public sealed class MouseMoveEventArgs(LogicalPoint position, KeyModifiers modifiers, float deltaX = 0, float deltaY = 0) : EventArgs
+/// <param name="source">产生该事件的输入模式。</param>
+public sealed class MouseMoveEventArgs(LogicalPoint position, KeyModifiers modifiers, float deltaX = 0, float deltaY = 0, InputMode source = InputMode.Standard) : EventArgs
 {
     /// <summary>
     /// 获取鼠标相对于窗口客户区的新逻辑坐标。
@@ -78,6 +91,11 @@ public sealed class MouseMoveEventArgs(LogicalPoint position, KeyModifiers modif
     /// 获取垂直相对位移（原始输入模式下有效）。
     /// </summary>
     public float DeltaY { get; } = deltaY;
+
+    /// <summary>
+    /// 获取产生该事件的输入模式（标准输入或原始输入）。
+    /// </summary>
+    public InputMode Source { get; } = source;
 }
 
 /// <summary>
@@ -87,7 +105,8 @@ public sealed class MouseMoveEventArgs(LogicalPoint position, KeyModifiers modif
 /// <param name="deltaX">水平滚动增量。</param>
 /// <param name="deltaY">垂直滚动增量。</param>
 /// <param name="modifiers">当前按下的修饰键组合。</param>
-public sealed class MouseWheelEventArgs(LogicalPoint position, float deltaX, float deltaY, KeyModifiers modifiers) : EventArgs
+/// <param name="source">产生该事件的输入模式。</param>
+public sealed class MouseWheelEventArgs(LogicalPoint position, float deltaX, float deltaY, KeyModifiers modifiers, InputMode source = InputMode.Standard) : EventArgs
 {
     /// <summary>
     /// 获取事件发生时鼠标相对于窗口客户区的逻辑坐标。
@@ -108,6 +127,11 @@ public sealed class MouseWheelEventArgs(LogicalPoint position, float deltaX, flo
     /// 获取当前按下的修饰键组合。
     /// </summary>
     public KeyModifiers Modifiers { get; } = modifiers;
+
+    /// <summary>
+    /// 获取产生该事件的输入模式（标准输入或原始输入）。
+    /// </summary>
+    public InputMode Source { get; } = source;
 }
 
 /// <summary>
