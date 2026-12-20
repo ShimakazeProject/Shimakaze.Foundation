@@ -1,0 +1,112 @@
+# Shimakaze.Foundation
+
+面向 **.NET 11** 的跨平台窗口抽象库，原生支持 **NativeAOT** 与 **零运行时封送（`DisableRuntimeMarshalling`）**，通过运行时平台探测实现一次编写、处处运行（WORA）。
+
+---
+
+## 使用
+
+### 特性
+
+- **窗口与多显示器**：`Application`、`Window`、逻辑坐标与 DPI 缩放、最小/最大尺寸、透明度、窗口状态、图标、自定义光标与文件拖放。
+- **输入与 IME**：键盘/鼠标/原始输入；Windows 基于 `CsWin32` + `ComWrappers` 实现 TSF，Linux 集成 XDG/IBus，macOS 接入 AppKit/Carbon。
+- **多格式剪贴板**：`IClipboard` 以 `GetPayloads()`、`GetPayload(string mediaType)`、`SetPayloads(params ReadOnlySpan<ClipboardPayload> payloads)` 为核心原语；`SetText`、`SetHtml`、`SetImage` 通过接口默认实现复用 `SetPayloads`，支持多格式共存。
+- **桌面集成**：文件/文件夹选择器、消息框、系统主题监听、系统托盘、桌面通知与全局热键。
+- **调度**：内置 `Dispatcher`、`DispatcherTimer` 与 `DispatcherSynchronizationContext`。
+- **AOT 与零封送**：全库启用 `IsAotCompatible` 与 `DisableRuntimeMarshalling`，原生库采用延迟加载（`NativeLibrary.TryLoad`）。
+
+### 支持的目标平台
+
+最低操作系统版本以 .NET 11 官方支持矩阵为准（代码中对旧版 API 的版本判断仅用于回退，不代表支持 Windows XP 等未受 .NET 11 支持的系统）：
+
+- **Windows**
+- **macOS**
+- **GNU/Wayland/Linux**
+  - `libdbus-1.so.3`
+  - `libwayland-client.so.0`（延迟加载，缺失时自动回退）
+  - `libfontconfig.so.1`
+  - `libfreetype.so.6`
+- **GNU/X/Linux**
+  - `libdbus-1.so.3`
+  - `libX11.so.6`
+  - `libXcursor.so.1`
+  - `libXrandr.so.2`
+
+各平台能力支持矩阵与已知差异见 [docs/capabilities.md](docs/capabilities.md)。
+
+### 快速开始
+
+```csharp
+using System;
+using Shimakaze.Foundation.Windowing;
+using Shimakaze.Foundation.Windowing.Cocoa;
+using Shimakaze.Foundation.Windowing.Wayland;
+using Shimakaze.Foundation.Windowing.Win32;
+using Shimakaze.Foundation.Windowing.X;
+
+if (OperatingSystem.IsWindowsVersionAtLeast(5, 1, 2600))
+{
+    Win32Application.Initialize();
+}
+else if (OperatingSystem.IsMacOS())
+{
+    CocoaApplication.Initialize();
+}
+else if (OperatingSystem.IsLinux())
+{
+    WaylandApplication.Initialize();
+    XApplication.Initialize();
+}
+
+using var app = Application.Create();
+using var window = app.CreateWindow();
+window.Title = "Shimakaze.Foundation 示例";
+window.Size = new(960, 640);
+
+app.Clipboard.SetHtml("<b>Hello HTML</b>", "Hello from Shimakaze.Foundation!");
+
+window.Show();
+app.Run(window);
+```
+
+完整示例见 `example/Shimakaze.Foundation.Windowing.Example/Program.cs`，可通过命令行参数指定后端（`win32`、`cocoa`、`wayland`、`x11`）。
+
+---
+
+## 开发
+
+### 环境要求
+
+- **.NET SDK 11.0**（见 `global.json`）
+
+### 项目结构
+
+| 项目 | 说明 |
+|---|---|
+| `Shimakaze.Foundation.Windowing.Abstractions` | 跨平台接口与基类 |
+| `Shimakaze.Foundation.Windowing.Win32` | Windows 后端（`CsWin32` + `NativeMethods.json` + `ComWrappers`） |
+| `Shimakaze.Foundation.Windowing.Cocoa` | macOS 后端（Objective-C Runtime / AppKit / Carbon） |
+| `Shimakaze.Foundation.Windowing.Linux.Common` | Linux 公共组件（`libdbus`、XDG Portal、托盘、通知、全局热键） |
+| `Shimakaze.Foundation.Windowing.X` | GNU/X/Linux 后端 |
+| `Shimakaze.Foundation.Windowing.Wayland` | GNU/Wayland/Linux 后端 |
+| `Shimakaze.Foundation.Windowing` | 聚合门面 |
+| `example/Shimakaze.Foundation.Windowing.Example` | 示例程序（`<IsPackable>false</IsPackable>`） |
+
+### 构建与验证
+
+```bash
+dotnet build --no-incremental -v:normal
+dotnet format --severity info --verify-no-changes -v:normal
+```
+
+编码与架构规范见 `AGENTS.md`。
+
+---
+
+## 鸣谢
+
+特别感谢 **Hayama Umi（[@shby0527](https://github.com/shby0527)）** 提供代码并在真实 Linux 环境下测试 Wayland 与 X（XWayland）。
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE) 开源。
