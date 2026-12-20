@@ -320,7 +320,7 @@ public sealed unsafe class XWindow : Window
 
             try
             {
-                return Marshal.PtrToStringUTF8(namePtr) ?? string.Empty;
+                return Marshal.PtrToStringAnsi(namePtr) ?? string.Empty;
             }
             finally
             {
@@ -806,8 +806,8 @@ public sealed unsafe class XWindow : Window
         {
             _xdndSourceWindow = (nuint)message.Data0;
             long packedPos = message.Data2;
-            int rootX = (int)((packedPos >> 16) & 0xFFFF);
-            int rootY = (int)(packedPos & 0xFFFF);
+            int rootX = (short)((packedPos >> 16) & 0xFFFF);
+            int rootY = (short)(packedPos & 0xFFFF);
             _xdndDropLocation = new(rootX - Location.X, rootY - Location.Y);
 
             SendXdndClientMessage(_xdndSourceWindow, _xdndStatus, (nint)_window, 1, 0, 0, (nint)_xdndActionCopy);
@@ -946,9 +946,10 @@ public sealed unsafe class XWindow : Window
     {
         EnsureNotDestroyed();
 
+        if (width <= 0 || height <= 0 || (long)width * height * 4 > rgbaData.Length)
+            throw new ArgumentException("RGBA 数据长度不足或尺寸无效。", nameof(rgbaData));
+
         int pixelCount = width * height;
-        if (rgbaData.Length < pixelCount * 4)
-            throw new ArgumentException("RGBA 数据长度不足。", nameof(rgbaData));
 
         nuint[] iconData = new nuint[2 + pixelCount];
         iconData[0] = (nuint)width;
@@ -985,9 +986,10 @@ public sealed unsafe class XWindow : Window
     {
         EnsureNotDestroyed();
 
+        if (width <= 0 || height <= 0 || (long)width * height * 4 > rgbaData.Length)
+            throw new ArgumentException("RGBA 数据长度不足或尺寸无效。", nameof(rgbaData));
+
         int pixelCount = width * height;
-        if (rgbaData.Length < pixelCount * 4)
-            throw new ArgumentException("RGBA 数据长度不足。", nameof(rgbaData));
 
         var image = X11.XcursorImageCreate(width, height);
         if (image is null)
