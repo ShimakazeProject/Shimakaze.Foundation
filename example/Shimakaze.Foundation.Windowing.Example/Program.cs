@@ -385,7 +385,7 @@ static void HandleShortcutKey(
         window.SetCustomCursor(cursor, 16, 16, 8, 8);
         board.Pass("f11", "已设置 16x16 红色光标");
     }
-    else if (e.Key is Key.M)
+    else if (e.Key is Key.F12)
     {
         _ = TestMessageBoxAsync(app, window, board);
     }

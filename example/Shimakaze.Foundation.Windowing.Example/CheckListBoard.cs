@@ -58,7 +58,7 @@ internal sealed class CheckListBoard(Application app, Window window)
         new("clip_image", "功能", "F9 剪贴板读取图片 (image/*)"),
         new("f10", "功能", "F10 异步打开文件对话框"),
         new("f11", "功能", "F11 设置 16x16 红色自定义光标"),
-        new("mbox", "功能", "按 M 或输入 m 弹出异步 MessageBox"),
+        new("mbox", "功能", "按 F12 或输入 m 弹出异步 MessageBox"),
     ];
 
     public void Pass(string id, string note = "") => UpdateItem(id, CheckStatus.Passed, note);
