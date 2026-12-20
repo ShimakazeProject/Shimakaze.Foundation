@@ -480,11 +480,19 @@ internal sealed unsafe class Win32TsfTextStore(
 
         private static ComInterfaceEntry* CreateEntries()
         {
+            GetIUnknownImpl(out nint fpQueryInterface, out nint fpAddRef, out nint fpRelease);
+
             var textStoreVtbl = (ITextStoreACP.Vtbl*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(TsfComWrappers), sizeof(ITextStoreACP.Vtbl));
             ITextStoreACP.PopulateVTable(textStoreVtbl);
+            ((nint*)textStoreVtbl)[0] = fpQueryInterface;
+            ((nint*)textStoreVtbl)[1] = fpAddRef;
+            ((nint*)textStoreVtbl)[2] = fpRelease;
 
             var sinkVtbl = (ITfContextOwnerCompositionSink.Vtbl*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(TsfComWrappers), sizeof(ITfContextOwnerCompositionSink.Vtbl));
             ITfContextOwnerCompositionSink.PopulateVTable(sinkVtbl);
+            ((nint*)sinkVtbl)[0] = fpQueryInterface;
+            ((nint*)sinkVtbl)[1] = fpAddRef;
+            ((nint*)sinkVtbl)[2] = fpRelease;
 
             var entries = (ComInterfaceEntry*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(TsfComWrappers), 2 * sizeof(ComInterfaceEntry));
             entries[0] = new() { IID = ITextStoreACP.IID_Guid, Vtable = (nint)textStoreVtbl };
