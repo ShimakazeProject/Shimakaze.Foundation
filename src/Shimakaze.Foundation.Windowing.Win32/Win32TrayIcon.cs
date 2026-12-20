@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Threading;
 
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -22,6 +23,7 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
 
     private static readonly ConcurrentDictionary<nint, Win32TrayIcon> Instances = new();
     private static readonly WNDPROC StaticWndProc = WndProcCallback;
+    private static readonly Lock ClassLock = new();
     private static bool s_classRegistered;
 
     private HWND _hwnd;
@@ -196,19 +198,25 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
         if (s_classRegistered)
             return;
 
-        HINSTANCE hInstance = new(PInvoke.GetModuleHandle((PCWSTR)null).Value);
-        fixed (char* pClassName = MessageWindowClassName)
+        using (ClassLock.EnterScope())
         {
-            WNDCLASSEXW wc = new()
-            {
-                cbSize = (uint)Unsafe.SizeOf<WNDCLASSEXW>(),
-                lpfnWndProc = StaticWndProc,
-                hInstance = hInstance,
-                lpszClassName = pClassName
-            };
+            if (s_classRegistered)
+                return;
 
-            PInvoke.RegisterClassEx(in wc);
-            s_classRegistered = true;
+            HINSTANCE hInstance = new(PInvoke.GetModuleHandle((PCWSTR)null).Value);
+            fixed (char* pClassName = MessageWindowClassName)
+            {
+                WNDCLASSEXW wc = new()
+                {
+                    cbSize = (uint)Unsafe.SizeOf<WNDCLASSEXW>(),
+                    lpfnWndProc = StaticWndProc,
+                    hInstance = hInstance,
+                    lpszClassName = pClassName
+                };
+
+                PInvoke.RegisterClassEx(in wc);
+                s_classRegistered = true;
+            }
         }
     }
 
