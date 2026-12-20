@@ -20,7 +20,7 @@ internal sealed class CocoaClipboard : IClipboard
     private const string PasteboardTypeTiff = "public.tiff";
 
     /// <inheritdoc />
-    public IEnumerable<ClipboardPayload> Get()
+    public IEnumerable<ClipboardPayload> GetPayloads()
     {
         List<ClipboardPayload> result = [];
         using AutoReleasePool pool = new();
@@ -44,7 +44,7 @@ internal sealed class CocoaClipboard : IClipboard
     }
 
     /// <inheritdoc />
-    public unsafe void Set(params ReadOnlySpan<ClipboardPayload> payloads)
+    public unsafe void SetPayloads(params ReadOnlySpan<ClipboardPayload> payloads)
     {
         using AutoReleasePool pool = new();
         nint pasteboard = AppKit.Call("NSPasteboard", "generalPasteboard");

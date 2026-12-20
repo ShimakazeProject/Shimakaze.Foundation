@@ -154,7 +154,7 @@ internal sealed unsafe class XClipboard : IClipboard, IDisposable
     }
 
     /// <inheritdoc />
-    public IEnumerable<ClipboardPayload> Get()
+    public IEnumerable<ClipboardPayload> GetPayloads()
     {
         nint display = _application.Display;
         if (display is 0 || _helperWindow is 0)
@@ -189,7 +189,7 @@ internal sealed unsafe class XClipboard : IClipboard, IDisposable
     }
 
     /// <inheritdoc />
-    public void Set(params ReadOnlySpan<ClipboardPayload> payloads)
+    public void SetPayloads(params ReadOnlySpan<ClipboardPayload> payloads)
     {
         nint display = _application.Display;
         if (display is 0 || _helperWindow is 0)

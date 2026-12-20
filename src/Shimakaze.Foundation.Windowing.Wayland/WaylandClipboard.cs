@@ -177,7 +177,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     }
 
     /// <inheritdoc />
-    public IEnumerable<ClipboardPayload> Get()
+    public IEnumerable<ClipboardPayload> GetPayloads()
     {
         EnsureDataDevice();
         if (_application.Display is 0)
@@ -199,7 +199,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
     }
 
     /// <inheritdoc />
-    public void Set(params ReadOnlySpan<ClipboardPayload> payloads)
+    public void SetPayloads(params ReadOnlySpan<ClipboardPayload> payloads)
     {
         EnsureDataDevice();
         if (_application.DataDeviceManager is 0 || _dataDevice is 0)

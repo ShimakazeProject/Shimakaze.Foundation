@@ -25,7 +25,7 @@ public interface IClipboard
     /// <returns>
     /// 剪贴板中的载荷枚举；如果剪贴板为空则返回空序列。
     /// </returns>
-    IEnumerable<ClipboardPayload> Get();
+    IEnumerable<ClipboardPayload> GetPayloads();
 
     /// <summary>
     /// 获取当前剪贴板中指定 MIME 媒体类型的数据载荷。
@@ -36,9 +36,9 @@ public interface IClipboard
     /// <returns>
     /// 匹配的 <see cref="ClipboardPayload"/>；如果不存在则返回 <see langword="null"/>。
     /// </returns>
-    ClipboardPayload? Get(string mediaType)
+    ClipboardPayload? GetPayload(string mediaType)
     {
-        foreach (var payload in Get())
+        foreach (var payload in GetPayloads())
         {
             if (string.Equals(payload.MediaType, mediaType, StringComparison.OrdinalIgnoreCase))
                 return payload;
@@ -53,7 +53,7 @@ public interface IClipboard
     /// <param name="payloads">
     /// 要写入剪贴板的载荷集合。
     /// </param>
-    void Set(params ReadOnlySpan<ClipboardPayload> payloads);
+    void SetPayloads(params ReadOnlySpan<ClipboardPayload> payloads);
 
     /// <summary>
     /// 从剪贴板获取纯文本内容。
@@ -62,7 +62,7 @@ public interface IClipboard
     /// 剪贴板中的文本；如果剪贴板为空或不包含文本，则返回 <see langword="null"/>。
     /// </returns>
     string? GetText()
-        => Get("text/plain") is { } p ? Encoding.UTF8.GetString(p.Data.Span) : null;
+        => GetPayload("text/plain") is { } p ? Encoding.UTF8.GetString(p.Data.Span) : null;
 
     /// <summary>
     /// 将纯文本内容写入剪贴板。
@@ -71,7 +71,7 @@ public interface IClipboard
     /// 要写入剪贴板的文本。
     /// </param>
     void SetText(string text)
-        => Set(new ClipboardPayload("text/plain", Encoding.UTF8.GetBytes(text)));
+        => SetPayloads(new ClipboardPayload("text/plain", Encoding.UTF8.GetBytes(text)));
 
     /// <summary>
     /// 从剪贴板获取 HTML 富文本内容。
@@ -80,7 +80,7 @@ public interface IClipboard
     /// 剪贴板中的 HTML 文本；如果剪贴板为空、不包含 HTML 或不支持该功能，则返回 <see langword="null"/>。
     /// </returns>
     string? GetHtml()
-        => Get("text/html") is { } p ? Encoding.UTF8.GetString(p.Data.Span) : null;
+        => GetPayload("text/html") is { } p ? Encoding.UTF8.GetString(p.Data.Span) : null;
 
     /// <summary>
     /// 将 HTML 富文本内容写入剪贴板，并可选附带纯文本回退内容。
@@ -95,13 +95,13 @@ public interface IClipboard
     {
         if (text is not null)
         {
-            Set(
+            SetPayloads(
                 new ClipboardPayload("text/html", Encoding.UTF8.GetBytes(html)),
                 new ClipboardPayload("text/plain", Encoding.UTF8.GetBytes(text)));
         }
         else
         {
-            Set(new ClipboardPayload("text/html", Encoding.UTF8.GetBytes(html)));
+            SetPayloads(new ClipboardPayload("text/html", Encoding.UTF8.GetBytes(html)));
         }
     }
 
@@ -112,7 +112,7 @@ public interface IClipboard
     /// 剪贴板中的图像字节数据；如果剪贴板为空、不包含图像或不支持该功能，则返回 <see langword="null"/>。
     /// </returns>
     byte[]? GetImage()
-        => Get("image/png")?.Data.ToArray();
+        => GetPayload("image/png")?.Data.ToArray();
 
     /// <summary>
     /// 将图像数据写入剪贴板，并可选附带纯文本回退内容。
@@ -130,13 +130,13 @@ public interface IClipboard
     {
         if (text is not null)
         {
-            Set(
+            SetPayloads(
                 new ClipboardPayload(mediaType, data.ToArray()),
                 new ClipboardPayload("text/plain", Encoding.UTF8.GetBytes(text)));
         }
         else
         {
-            Set(new ClipboardPayload(mediaType, data.ToArray()));
+            SetPayloads(new ClipboardPayload(mediaType, data.ToArray()));
         }
     }
 

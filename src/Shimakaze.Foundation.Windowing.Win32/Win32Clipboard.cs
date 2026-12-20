@@ -31,7 +31,7 @@ internal sealed class Win32Clipboard : IClipboard
     public bool IsImageSupported => true;
 
     /// <inheritdoc />
-    public unsafe IEnumerable<ClipboardPayload> Get()
+    public unsafe IEnumerable<ClipboardPayload> GetPayloads()
     {
         if (!PInvoke.OpenClipboard(HWND.Null))
             return [];
@@ -72,7 +72,7 @@ internal sealed class Win32Clipboard : IClipboard
     }
 
     /// <inheritdoc />
-    public unsafe void Set(params ReadOnlySpan<ClipboardPayload> payloads)
+    public unsafe void SetPayloads(params ReadOnlySpan<ClipboardPayload> payloads)
     {
         if (!PInvoke.OpenClipboard(HWND.Null))
             return;
