@@ -22,7 +22,6 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
     private const string MessageWindowClassName = "Shimakaze_Win32_TrayIcon_WindowClass";
 
     private static readonly ConcurrentDictionary<nint, Win32TrayIcon> Instances = new();
-    private static readonly WNDPROC StaticWndProc = WndProcCallback;
     private static readonly Lock ClassLock = new();
     private static bool s_classRegistered;
 
@@ -209,7 +208,7 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
                 WNDCLASSEXW wc = new()
                 {
                     cbSize = (uint)Unsafe.SizeOf<WNDCLASSEXW>(),
-                    lpfnWndProc = StaticWndProc,
+                    lpfnWndProc = &WndProcCallback,
                     hInstance = hInstance,
                     lpszClassName = pClassName
                 };
@@ -220,6 +219,7 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
         }
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static LRESULT WndProcCallback(HWND hwnd, uint msg, WPARAM wParam, LPARAM lParam)
     {
         if (msg is TrayCallbackMessage && Instances.TryGetValue((nint)hwnd.Value, out var trayIcon))

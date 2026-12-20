@@ -16,7 +16,6 @@ public sealed unsafe partial class Win32Window
     private const string WindowClassName = "Shimakaze.Foundation.Windowing.Win32.Window";
     private static readonly Lock ClassLock = new();
     private static readonly ConcurrentDictionary<nint, Win32Window> Windows = new();
-    private static readonly WNDPROC WndProcDelegate = WndProc;
     private static ushort s_windowClassAtom;
 
     private static void EnsureWindowClassRegistered()
@@ -36,7 +35,7 @@ public sealed unsafe partial class Win32Window
                 {
                     cbSize = (uint)Unsafe.SizeOf<WNDCLASSEXW>(),
                     style = WNDCLASS_STYLES.CS_HREDRAW | WNDCLASS_STYLES.CS_VREDRAW,
-                    lpfnWndProc = WndProcDelegate,
+                    lpfnWndProc = &WndProc,
                     hInstance = hInstance,
                     hCursor = PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_ARROW),
                     hbrBackground = new HBRUSH(6),
@@ -50,6 +49,7 @@ public sealed unsafe partial class Win32Window
         }
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static LRESULT WndProc(HWND hWnd, uint msg, WPARAM wParam, LPARAM lParam)
         => Windows.TryGetValue((nint)hWnd.Value, out var window)
             ? window.WndProc(msg, wParam, lParam)

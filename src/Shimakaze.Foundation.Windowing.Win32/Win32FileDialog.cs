@@ -136,7 +136,7 @@ internal sealed partial class Win32FileDialog : IFileDialog
                 pszDisplayName = new PWSTR(pDisplayName),
                 lpszTitle = pTitle,
                 ulFlags = 0x00000040u | 0x00000001u, // BIF_NEWDIALOGSTYLE | BIF_RETURNONLYFSDIRS
-                lpfn = pInitialDir is not null ? s_browseCallback : null,
+                lpfn = pInitialDir is not null ? &BrowseCallbackProc : null,
                 lParam = new LPARAM((nint)pInitialDir)
             };
 
@@ -158,8 +158,7 @@ internal sealed partial class Win32FileDialog : IFileDialog
         }
     }
 
-    private static readonly BFFCALLBACK s_browseCallback = BrowseCallbackProc;
-
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int BrowseCallbackProc(HWND hwnd, uint uMsg, LPARAM lParam, LPARAM lpData)
     {
         if (uMsg is BffmInitialized && lpData.Value is not 0)

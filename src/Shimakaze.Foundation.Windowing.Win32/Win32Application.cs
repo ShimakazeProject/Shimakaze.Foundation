@@ -27,8 +27,6 @@ public sealed partial class Win32Application : Application
     private const string HiddenWindowClassName = "Shimakaze.Foundation.Win32.HiddenMessageWindow";
     private static readonly TimeSpan DispatcherBudget = TimeSpan.FromMilliseconds(8);
 
-    private static readonly WNDPROC HiddenWndProcDelegate = HiddenWndProc;
-
     private readonly Win32Clipboard _clipboard = new();
     private readonly Win32FileDialog _fileDialog = new();
     private readonly Win32MessageBox _messageBox = new();
@@ -70,7 +68,7 @@ public sealed partial class Win32Application : Application
             PInvoke.EnumDisplayMonitors(
                 HDC.Null,
                 null,
-                MonitorEnumProc,
+                &MonitorEnumProc,
                 new LPARAM(GCHandle.ToIntPtr(handle)));
         }
         finally
@@ -171,7 +169,7 @@ public sealed partial class Win32Application : Application
             WNDCLASSEXW wndClass = new()
             {
                 cbSize = (uint)Unsafe.SizeOf<WNDCLASSEXW>(),
-                lpfnWndProc = HiddenWndProcDelegate,
+                lpfnWndProc = &HiddenWndProc,
                 hInstance = hInstance,
                 lpszClassName = pClassName
             };
@@ -194,6 +192,7 @@ public sealed partial class Win32Application : Application
         }
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static LRESULT HiddenWndProc(HWND hWnd, uint msg, WPARAM wParam, LPARAM lParam)
     {
         if (Current is Win32Application app)
@@ -252,6 +251,7 @@ public sealed partial class Win32Application : Application
     /// <summary>
     /// 枚举显示器的原生回调函数。
     /// </summary>
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static unsafe BOOL MonitorEnumProc(HMONITOR hMonitor, HDC hdc, RECT* lprcMonitor, LPARAM dwData)
     {
         if (GCHandle.FromIntPtr(dwData.Value).Target is not List<MonitorInfo> monitors)

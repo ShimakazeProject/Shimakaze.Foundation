@@ -3,21 +3,23 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
 using Windows.Win32.Foundation;
+using Windows.Win32.System.Com;
 using Windows.Win32.UI.TextServices;
 
 namespace Shimakaze.Foundation.Windowing.Win32;
 
 /// <summary>
-/// 管理 Win32 窗口的 TSF（Text Services Framework）生命周期与焦点。
+/// 管理 Win32 窗口的 TSF（Text Services Framework）生命周期与焦点（基于 CsWin32 <c>allowMarshaling: false</c> 兼容 NativeAOT）。
 /// </summary>
 [SupportedOSPlatform("windows5.1.2600")]
-internal sealed partial class Win32TsfManager : IDisposable
+internal sealed unsafe partial class Win32TsfManager : IDisposable
 {
-    private ITfThreadMgr? _threadMgr;
-    private ITfDocumentMgr? _docMgr;
-    private ITfContext? _context;
+    private ITfThreadMgr* _threadMgr;
+    private ITfDocumentMgr* _docMgr;
+    private ITfContext* _context;
     private readonly uint _clientId;
     private Win32TsfTextStore? _textStore;
+    private IUnknown* _textStoreUnknown;
     private bool _disposed;
 
     /// <summary>
@@ -38,19 +40,14 @@ internal sealed partial class Win32TsfManager : IDisposable
         if (TF_CreateThreadMgr(out nint threadMgrPtr) < 0 || threadMgrPtr is 0)
             return;
 
-        try
-        {
-            _threadMgr = Marshal.GetObjectForIUnknown(threadMgrPtr) as ITfThreadMgr;
-        }
-        finally
-        {
-            Marshal.Release(threadMgrPtr);
-        }
+        _threadMgr = (ITfThreadMgr*)threadMgrPtr;
+        uint clientId = 0;
+        _threadMgr->Activate(&clientId);
+        _clientId = clientId;
 
-        if (_threadMgr is null)
-            return;
-        _threadMgr.Activate(out _clientId);
-        _threadMgr.CreateDocumentMgr(out _docMgr);
+        ITfDocumentMgr* docMgrPtr = null;
+        _threadMgr->CreateDocumentMgr(&docMgrPtr);
+        _docMgr = docMgrPtr;
 
         if (_docMgr is null)
         {
@@ -65,14 +62,21 @@ internal sealed partial class Win32TsfManager : IDisposable
             onCompositionEnd,
             onTextCommitted);
 
-        _docMgr.CreateContext(_clientId, 0, _textStore, out _context, out _);
+        _textStoreUnknown = (IUnknown*)Win32TsfTextStore.TsfComWrappers.Instance
+            .GetOrCreateComInterfaceForObject(_textStore, CreateComInterfaceFlags.None);
+
+        ITfContext* contextPtr = null;
+        uint editCookie = 0;
+        _docMgr->CreateContext(_clientId, 0, _textStoreUnknown, &contextPtr, &editCookie);
+        _context = contextPtr;
+
         if (_context is null)
         {
             Dispose();
             return;
         }
 
-        _docMgr.Push(_context);
+        _docMgr->Push(_context);
     }
 
     /// <summary>
@@ -89,13 +93,17 @@ internal sealed partial class Win32TsfManager : IDisposable
     public void OnSetFocus()
     {
         if (_threadMgr is not null && _docMgr is not null)
-            _threadMgr.SetFocus(_docMgr);
+            _threadMgr->SetFocus(_docMgr);
     }
 
     /// <summary>
     /// 在窗口失去焦点时清除 TSF 焦点。
     /// </summary>
-    public void OnKillFocus() => _threadMgr?.SetFocus(null);
+    public void OnKillFocus()
+    {
+        if (_threadMgr is not null)
+            _threadMgr->SetFocus(null);
+    }
 
     /// <inheritdoc />
     public void Dispose()
@@ -107,26 +115,33 @@ internal sealed partial class Win32TsfManager : IDisposable
 
         if (_docMgr is not null)
         {
-            _docMgr.Pop(1u); // TF_POPF_ALL
-            Marshal.ReleaseComObject(_docMgr);
+            _docMgr->Pop(1u); // TF_POPF_ALL
+            _docMgr->Release();
             _docMgr = null;
         }
 
         if (_context is not null)
         {
-            Marshal.ReleaseComObject(_context);
+            _context->Release();
             _context = null;
+        }
+
+        if (_textStoreUnknown is not null)
+        {
+            _textStoreUnknown->Release();
+            _textStoreUnknown = null;
         }
 
         if (_threadMgr is not null)
         {
             if (_clientId is not 0)
-                _threadMgr.Deactivate();
+                _threadMgr->Deactivate();
 
-            Marshal.ReleaseComObject(_threadMgr);
+            _threadMgr->Release();
             _threadMgr = null;
         }
 
+        _textStore?.Dispose();
         _textStore = null;
     }
 
