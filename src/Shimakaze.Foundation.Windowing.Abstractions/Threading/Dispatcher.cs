@@ -14,7 +14,7 @@ namespace Shimakaze.Foundation.Windowing.Threading;
 /// &gt; <see cref="DispatcherPriority.Low"/> &gt; <see cref="DispatcherPriority.Idle"/>。
 /// 平台后端应在处理完所有待处理的系统消息之后再处理调度队列，从而保证 Idle 任务只在系统空闲时执行。
 /// </remarks>
-public sealed class Dispatcher
+public sealed class Dispatcher : IDisposable
 {
     private readonly ConcurrentQueue<DispatcherTask>[] _queues =
     [
@@ -26,7 +26,10 @@ public sealed class Dispatcher
 
     private readonly Thread _thread;
     private readonly Action _wakeUp;
+    private readonly SynchronizationContext? _previousSyncContext;
     private int _wakeUpRequested;
+    private int _isShutDown;
+    private int _disposed;
 
     /// <summary>
     /// 初始化调度器，并将当前线程绑定为 UI 线程。
@@ -36,11 +39,13 @@ public sealed class Dispatcher
     {
         _thread = Thread.CurrentThread;
         _wakeUp = wakeUp;
+        _previousSyncContext = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(this));
         if (OperatingSystem.IsWindows())
         {
             if (!Thread.CurrentThread.TrySetApartmentState(ApartmentState.STA))
             {
+                // MTA 线程无法直接切换到 STA，必须先切换为 Unknown 再切换到 STA。
                 Thread.CurrentThread.SetApartmentState(ApartmentState.Unknown);
                 Thread.CurrentThread.SetApartmentState(ApartmentState.STA);
             }
@@ -91,17 +96,61 @@ public sealed class Dispatcher
     }
 
     /// <summary>
+    /// 获取一个值，指示调度器是否已关闭。
+    /// </summary>
+    internal bool IsShutDown => Volatile.Read(ref _isShutDown) is not 0;
+
+    /// <summary>
+    /// 获取队列中待执行任务的快照数量。
+    /// </summary>
+    internal int PendingTaskCount
+    {
+        get
+        {
+            int count = 0;
+            foreach (var queue in _queues)
+                count += queue.Count;
+
+            return count;
+        }
+    }
+
+    /// <summary>
     /// 清除唤醒请求标记。平台主循环应在开始处理队列 <b>之前</b> 调用，以避免丢失唤醒。
     /// </summary>
     internal void ResetWakeUp() => Volatile.Write(ref _wakeUpRequested, 0);
 
+    /// <summary>
+    /// 请求唤醒平台主循环。
+    /// </summary>
+    internal void RequestWakeUp()
+    {
+        if (Interlocked.Exchange(ref _wakeUpRequested, 1) is 0)
+            _wakeUp();
+    }
+
+    /// <summary>
+    /// 关闭调度器并取消所有尚未执行的队列任务。
+    /// </summary>
+    internal void Shutdown()
+    {
+        Volatile.Write(ref _isShutDown, 1);
+        while (TryDequeue(out var task))
+            task.Cancel();
+    }
+
     private void Enqueue(DispatcherTask task)
     {
+        if (IsShutDown)
+        {
+            task.Cancel();
+            return;
+        }
+
         int index = Math.Clamp((int)task.Priority, 0, _queues.Length - 1);
         _queues[index].Enqueue(task);
 
-        if (Interlocked.Exchange(ref _wakeUpRequested, 1) is 0)
-            _wakeUp();
+        RequestWakeUp();
     }
 
     /// <summary>
@@ -148,10 +197,7 @@ public sealed class Dispatcher
     /// <param name="cancellationToken">用于取消操作的取消令牌。</param>
     /// <returns>表示已调度操作的任务。</returns>
     public IDispatcherTask InvokeAsync(DispatcherPriority priority, Action action, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(action);
-        return InvokeAsync(priority, _ => action(), cancellationToken);
-    }
+        => InvokeAsync(priority, _ => action(), cancellationToken);
 
     /// <summary>
     /// 在 UI 线程上异步执行支持取消的操作。
@@ -162,7 +208,6 @@ public sealed class Dispatcher
     /// <returns>表示已调度操作的任务。</returns>
     public IDispatcherTask InvokeAsync(DispatcherPriority priority, Action<CancellationToken> action, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(action);
         DispatcherTask<object?> task = new(this, priority, ct =>
         {
             action(ct);
@@ -181,10 +226,7 @@ public sealed class Dispatcher
     /// <param name="cancellationToken">用于取消操作的取消令牌。</param>
     /// <returns>表示已调度操作的泛型任务。</returns>
     public IDispatcherTask<TResult> InvokeAsync<TResult>(DispatcherPriority priority, Func<TResult> action, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(action);
-        return InvokeAsync(priority, _ => action(), cancellationToken);
-    }
+        => InvokeAsync(priority, _ => action(), cancellationToken);
 
     /// <summary>
     /// 在 UI 线程上异步执行支持取消且带返回值的操作。
@@ -196,9 +238,19 @@ public sealed class Dispatcher
     /// <returns>表示已调度操作的泛型任务。</returns>
     public IDispatcherTask<TResult> InvokeAsync<TResult>(DispatcherPriority priority, Func<CancellationToken, TResult> action, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(action);
         DispatcherTask<TResult> task = new(this, priority, action, cancellationToken);
         Enqueue(task);
         return task;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) is not 0)
+            return;
+
+        Shutdown();
+        if (CheckAccess())
+            SynchronizationContext.SetSynchronizationContext(_previousSyncContext);
     }
 }

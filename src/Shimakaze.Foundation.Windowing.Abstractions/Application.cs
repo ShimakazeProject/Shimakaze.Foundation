@@ -168,7 +168,15 @@ public abstract class Application : IDisposable
         if (Interlocked.CompareExchange(ref s_current, this, null) is not null)
             throw new InvalidOperationException("Application 是全局单例，不能创建多个实例。");
 
-        Dispatcher = new(WakeUpMainLoop);
+        try
+        {
+            Dispatcher = new(WakeUpMainLoop);
+        }
+        catch
+        {
+            Interlocked.CompareExchange(ref s_current, null, this);
+            throw;
+        }
     }
 
     /// <summary>
@@ -243,14 +251,27 @@ public abstract class Application : IDisposable
 
         bool executedAny = false;
         long startTimestamp = Stopwatch.GetTimestamp();
+        int maxIterations = budget <= TimeSpan.Zero ? Dispatcher.PendingTaskCount : int.MaxValue;
 
-        while (Dispatcher.TryDequeue(out var task))
+        for (int i = 0; i < maxIterations && Dispatcher.TryDequeue(out var task); i++)
         {
             task.Invoke();
             executedAny = true;
 
-            if (budget > TimeSpan.Zero && Stopwatch.GetElapsedTime(startTimestamp) >= budget)
+            if (budget > TimeSpan.Zero
+                && Stopwatch.GetElapsedTime(startTimestamp) >= budget)
+            {
+                if (HasPendingDispatcherTasks)
+                    Dispatcher.RequestWakeUp();
+
                 break;
+            }
+        }
+
+        if (budget <= TimeSpan.Zero
+            && HasPendingDispatcherTasks)
+        {
+            Dispatcher.RequestWakeUp();
         }
 
         return executedAny;
@@ -267,6 +288,7 @@ public abstract class Application : IDisposable
             foreach (int id in _hotkeys.Keys)
                 UnregisterHotkeyInternal(id);
 
+            Dispatcher.Dispose();
             Interlocked.CompareExchange(ref s_current, null, this);
         }
     }

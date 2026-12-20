@@ -8,6 +8,8 @@ namespace Shimakaze.Foundation.Windowing.Threading;
 /// </summary>
 public sealed class DispatcherTimer : IDisposable
 {
+    private static readonly TimeSpan MaxInterval = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
     private readonly Dispatcher _dispatcher;
     private readonly DispatcherPriority _priority;
     private readonly Lock _lock = new();
@@ -15,6 +17,7 @@ public sealed class DispatcherTimer : IDisposable
     private TimeSpan _interval;
     private bool _isEnabled;
     private bool _disposed;
+    private int _tickPending;
 
     /// <summary>
     /// 使用当前应用程序调度器初始化 <see cref="DispatcherTimer"/> 类的新实例。
@@ -35,7 +38,6 @@ public sealed class DispatcherTimer : IDisposable
     /// </param>
     public DispatcherTimer(Dispatcher dispatcher, DispatcherPriority priority = DispatcherPriority.Normal)
     {
-        ArgumentNullException.ThrowIfNull(dispatcher);
         _dispatcher = dispatcher;
         _priority = priority;
         _interval = TimeSpan.FromMilliseconds(16);
@@ -58,13 +60,17 @@ public sealed class DispatcherTimer : IDisposable
         }
         set
         {
-            ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.Zero);
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxInterval);
 
             using (_lock.EnterScope())
             {
                 _interval = value;
-                if (_isEnabled && _timer is not null)
+                if (_isEnabled
+                    && _timer is not null)
+                {
                     _timer.Change(value, value);
+                }
             }
         }
     }
@@ -139,18 +145,37 @@ public sealed class DispatcherTimer : IDisposable
     {
         using (_lock.EnterScope())
         {
-            if (!_isEnabled || _disposed)
+            if (!_isEnabled
+                || _disposed)
+            {
                 return;
+            }
         }
+
+        if (Interlocked.Exchange(ref _tickPending, 1) is not 0)
+            return;
 
         _dispatcher.InvokeAsync(_priority, OnTick);
     }
 
     private void OnTick()
     {
-        if (!_isEnabled || _disposed)
-            return;
+        try
+        {
+            using (_lock.EnterScope())
+            {
+                if (!_isEnabled
+                    || _disposed)
+                {
+                    return;
+                }
+            }
 
-        Tick?.Invoke(this, EventArgs.Empty);
+            Tick?.Invoke(this, EventArgs.Empty);
+        }
+        finally
+        {
+            Volatile.Write(ref _tickPending, 0);
+        }
     }
 }

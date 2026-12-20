@@ -1,4 +1,5 @@
-﻿using System.Threading;
+﻿using System;
+using System.Threading;
 
 namespace Shimakaze.Foundation.Windowing.Threading;
 
@@ -15,14 +16,13 @@ public sealed class DispatcherSynchronizationContext(Dispatcher dispatcher) : Sy
     /// <param name="state">传递给委托的状态对象。</param>
     public override void Send(SendOrPostCallback d, object? state)
     {
+        if (dispatcher.IsShutDown)
+            throw new InvalidOperationException("调度器已关闭，无法执行同步操作。");
+
         if (dispatcher.CheckAccess())
-        {
             d(state);
-        }
         else
-        {
             dispatcher.InvokeAsync(DispatcherPriority.Normal, () => d(state)).GetAwaiter().GetResult();
-        }
     }
 
     /// <summary>

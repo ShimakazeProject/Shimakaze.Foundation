@@ -16,6 +16,11 @@ internal abstract class DispatcherTask(DispatcherPriority priority)
     /// 在 UI 线程上执行任务。同一任务至多执行一次，重复调用将被忽略。
     /// </summary>
     public abstract void Invoke();
+
+    /// <summary>
+    /// 取消尚未执行的任务。
+    /// </summary>
+    public abstract void Cancel();
 }
 
 /// <summary>
@@ -73,7 +78,19 @@ internal sealed class DispatcherTask<TResult> : DispatcherTask, IDispatcherTask<
     private void OnCanceled()
     {
         if (Interlocked.CompareExchange(ref _state, StateDone, StateWaiting) is StateWaiting)
+        {
+            _registration.Unregister();
             _tcs.TrySetCanceled(CancellationToken);
+        }
+    }
+
+    public override void Cancel()
+    {
+        if (Interlocked.CompareExchange(ref _state, StateDone, StateWaiting) is StateWaiting)
+        {
+            _registration.Unregister();
+            _tcs.TrySetCanceled();
+        }
     }
 
     public override void Invoke()
@@ -98,8 +115,11 @@ internal sealed class DispatcherTask<TResult> : DispatcherTask, IDispatcherTask<
         {
             Volatile.Write(ref _state, StateDone);
             _tcs.TrySetException(ex);
-            if (_propagateUnhandledException && !_dispatcher.RaiseUnhandledException(ex))
+            if (_propagateUnhandledException
+                && !_dispatcher.RaiseUnhandledException(ex))
+            {
                 ExceptionDispatchInfo.Throw(ex);
+            }
         }
     }
 
@@ -110,8 +130,11 @@ internal sealed class DispatcherTask<TResult> : DispatcherTask, IDispatcherTask<
         public TResult GetResult()
         {
             // 在 UI 线程上同步等待尚未执行的任务时直接内联执行，避免 UI 线程自锁。
-            if (!task._tcs.Task.IsCompleted && task._dispatcher.CheckAccess())
+            if (!task._tcs.Task.IsCompleted
+                && task._dispatcher.CheckAccess())
+            {
                 task.Invoke();
+            }
 
             return task._tcs.Task.GetAwaiter().GetResult();
         }
