@@ -19,6 +19,7 @@ public sealed class XdgInputContext : IDisposable
 
     private readonly string _serviceName;
     private readonly string _objectPath;
+    private readonly string _matchRule;
     private bool _composing;
     private bool _disposed;
 
@@ -46,8 +47,9 @@ public sealed class XdgInputContext : IDisposable
     {
         _serviceName = serviceName;
         _objectPath = objectPath;
+        _matchRule = $"type='signal',interface='{Fcitx5IcInterface}',path='{_objectPath}'";
 
-        XdgDBusLoop.Instance.AddMatch($"type='signal',interface='{Fcitx5IcInterface}',path='{_objectPath}'");
+        XdgDBusLoop.Instance.AddMatch(_matchRule);
         XdgDBusLoop.Instance.MessageReceived += OnMessageReceived;
     }
 
@@ -203,6 +205,8 @@ public sealed class XdgInputContext : IDisposable
 
         _disposed = true;
         XdgDBusLoop.Instance.MessageReceived -= OnMessageReceived;
+        if (XdgDBusLoop.Instance.IsConnected)
+            XdgDBusLoop.Instance.RemoveMatch(_matchRule);
         CallSimpleMethod("DestroyIC");
     }
 

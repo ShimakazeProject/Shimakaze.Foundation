@@ -232,7 +232,8 @@ public sealed class XdgGlobalShortcuts : IDisposable
         if (message is 0)
             return null;
 
-        TaskCompletionSource<T?> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim completed = new(false);
+        T? result = null;
         string? requestPath = predictedRequestPath;
 
         void OnMessage(object? senderObject, nint incoming)
@@ -244,7 +245,8 @@ public sealed class XdgGlobalShortcuts : IDisposable
             if (path != requestPath)
                 return;
 
-            tcs.TrySetResult(parseResponse(incoming));
+            result = parseResponse(incoming);
+            completed.Set();
         }
 
         string predictedMatchRule = CreateResponseMatchRule(predictedRequestPath);
@@ -271,7 +273,7 @@ public sealed class XdgGlobalShortcuts : IDisposable
                 XdgDBusLoop.Instance.AddMatch(actualMatchRule);
             }
 
-            return tcs.Task.Wait(timeoutMilliseconds) ? tcs.Task.Result : null;
+            return completed.Wait(timeoutMilliseconds) ? result : null;
         }
         finally
         {

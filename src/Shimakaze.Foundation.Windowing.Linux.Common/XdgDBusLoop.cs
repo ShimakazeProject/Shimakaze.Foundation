@@ -38,7 +38,7 @@ public sealed class XdgDBusLoop : IDisposable
             if (instance is not null)
                 return instance;
 
-            lock (InitLock)
+            using (InitLock.EnterScope())
             {
                 instance = s_instance;
                 if (instance is not null)
@@ -70,6 +70,11 @@ public sealed class XdgDBusLoop : IDisposable
     /// 当收到任何 D-Bus 消息（信号或方法调用）时触发。
     /// </summary>
     public event EventHandler<nint>? MessageReceived;
+
+    /// <summary>
+    /// 当收到 D-Bus 方法调用时触发；返回 <see langword="true"/> 表示已处理并回复该调用。
+    /// </summary>
+    public event Func<nint, bool>? MethodCallReceived;
 
     private XdgDBusLoop()
     {
@@ -150,6 +155,12 @@ public sealed class XdgDBusLoop : IDisposable
     }
 
     /// <summary>
+    /// 释放已请求的总线名称。
+    /// </summary>
+    /// <param name="name">要释放的总线服务名。</param>
+    public void ReleaseName(string name) => CallBusMethod("ReleaseName", name);
+
+    /// <summary>
     /// 发送单向 D-Bus 消息并刷新连接。
     /// </summary>
     /// <param name="message">要发送的消息句柄。</param>
@@ -158,7 +169,7 @@ public sealed class XdgDBusLoop : IDisposable
         if (Connection is 0 || message is 0)
             return;
 
-        lock (_sendLock)
+        using (_sendLock.EnterScope())
         {
             _ = LibDBus.dbus_connection_send(Connection, message, 0);
         }
@@ -176,7 +187,7 @@ public sealed class XdgDBusLoop : IDisposable
             return 0;
 
         nint pending;
-        lock (_sendLock)
+        using (_sendLock.EnterScope())
         {
             if (LibDBus.dbus_connection_send_with_reply(Connection, message, out pending, timeoutMilliseconds) is 0
                 || pending is 0)
@@ -187,17 +198,7 @@ public sealed class XdgDBusLoop : IDisposable
 
         try
         {
-            int waitMilliseconds = timeoutMilliseconds > 0 ? timeoutMilliseconds + 1000 : 30000;
-            long deadline = Environment.TickCount64 + waitMilliseconds;
-            SpinWait spin = default;
-            while (LibDBus.dbus_pending_call_get_completed(pending) is 0)
-            {
-                if (Environment.TickCount64 >= deadline)
-                    return 0;
-
-                spin.SpinOnce();
-            }
-
+            LibDBus.dbus_pending_call_block(pending);
             return LibDBus.dbus_pending_call_steal_reply(pending);
         }
         finally
@@ -241,11 +242,16 @@ public sealed class XdgDBusLoop : IDisposable
         try
         {
             var loop = Volatile.Read(ref s_instance);
-            loop?.RaiseMessageReceived(message);
+            if (loop is null)
+                return HandlerResultNotYetHandled;
 
-            // 方法调用已由订阅者处理（如托盘图标），返回 HANDLED 让 libdbus 不再插手。
-            if (LibDBus.dbus_message_get_type(message) == LibDBus.MessageTypeMethodCall)
+            loop.RaiseMessageReceived(message);
+
+            if (LibDBus.dbus_message_get_type(message) == LibDBus.MessageTypeMethodCall
+                && loop.RaiseMethodCallReceived(message))
+            {
                 return HandlerResultHandled;
+            }
         }
         catch
         {
@@ -352,6 +358,12 @@ public sealed class XdgDBusLoop : IDisposable
         }
     }
 
+    /// <summary>
+    /// 释放已请求的总线名称。
+    /// </summary>
+    /// <param name="name">要释放的总线服务名。</param>
+    public void ReleaseName(string name) => CallBusMethod("ReleaseName", name);
+
     private static unsafe void AppendStringBasic(in DBusMessageIter iter, string value)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(value + "\0");
@@ -364,4 +376,20 @@ public sealed class XdgDBusLoop : IDisposable
 
     private void RaiseMessageReceived(nint message)
         => MessageReceived?.Invoke(this, message);
+
+    private bool RaiseMethodCallReceived(nint message)
+    {
+        var handlers = MethodCallReceived;
+        if (handlers is null)
+            return false;
+
+        bool handled = false;
+        foreach (Func<nint, bool> handler in handlers.GetInvocationList())
+        {
+            if (handler(message))
+                handled = true;
+        }
+
+        return handled;
+    }
 }

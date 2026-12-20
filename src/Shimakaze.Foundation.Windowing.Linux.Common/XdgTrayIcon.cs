@@ -22,6 +22,7 @@ public sealed unsafe partial class XdgTrayIcon : ITrayIcon
     private const string PropertiesInterface = "org.freedesktop.DBus.Properties";
 
     private readonly string _serviceName;
+    private readonly string _sniPath;
     private bool _registered;
     private bool _disposed;
     private int _iconWidth;
@@ -33,13 +34,17 @@ public sealed unsafe partial class XdgTrayIcon : ITrayIcon
     /// </summary>
     public XdgTrayIcon()
     {
-        _serviceName = $"org.kde.StatusNotifierItem-{Environment.ProcessId}-{GetHashCode()}";
+        int id = System.Threading.Interlocked.Increment(ref s_instanceCounter);
+        _serviceName = $"org.kde.StatusNotifierItem-{Environment.ProcessId}-{id}";
+        _sniPath = $"{SniPath}_{id}";
         if (XdgDBusLoop.Instance.IsConnected)
         {
             XdgDBusLoop.Instance.RequestName(_serviceName);
-            XdgDBusLoop.Instance.MessageReceived += HandleMessage;
+            XdgDBusLoop.Instance.MethodCallReceived += HandleMethodCall;
         }
     }
+
+    private static int s_instanceCounter;
 
     /// <inheritdoc />
     public string Tooltip
@@ -78,9 +83,10 @@ public sealed unsafe partial class XdgTrayIcon : ITrayIcon
     /// <inheritdoc />
     public void SetIcon(ReadOnlySpan<byte> rgbaData, int width, int height)
     {
+        if (width <= 0 || height <= 0 || (long)width * height * 4 > rgbaData.Length)
+            throw new ArgumentException("RGBA 数据长度不足或尺寸无效。", nameof(rgbaData));
+
         int pixelCount = width * height;
-        if (rgbaData.Length < pixelCount * 4)
-            throw new ArgumentException("RGBA 数据长度不足。", nameof(rgbaData));
 
         // SNI IconPixmap expects network byte order (ARGB32).
         byte[] argb = new byte[pixelCount * 4];
@@ -106,7 +112,9 @@ public sealed unsafe partial class XdgTrayIcon : ITrayIcon
             return;
 
         _disposed = true;
-        XdgDBusLoop.Instance.MessageReceived -= HandleMessage;
+        XdgDBusLoop.Instance.MethodCallReceived -= HandleMethodCall;
+        if (XdgDBusLoop.Instance.IsConnected)
+            XdgDBusLoop.Instance.ReleaseName(_serviceName);
     }
 
     private void RegisterWithWatcher()
@@ -140,7 +148,7 @@ public sealed unsafe partial class XdgTrayIcon : ITrayIcon
         if (!XdgDBusLoop.Instance.IsConnected || !_registered)
             return;
 
-        nint signal = LibDBus.dbus_message_new_signal(SniPath, SniInterface, member);
+        nint signal = LibDBus.dbus_message_new_signal(_sniPath, SniInterface, member);
         if (signal is 0)
             return;
 
@@ -160,30 +168,39 @@ public sealed unsafe partial class XdgTrayIcon : ITrayIcon
         }
     }
 
-    private void HandleMessage(object? sender, nint msg)
+    private bool HandleMethodCall(nint msg)
     {
         string? path = Marshal.PtrToStringUTF8(LibDBus.dbus_message_get_path(msg));
-        if (path != SniPath)
-            return;
+        if (path != _sniPath && path != SniPath)
+            return false;
 
         if (LibDBus.dbus_message_is_method_call(msg, SniInterface, "Activate") is not 0)
         {
             SendEmptyReply(msg);
             Application.Current?.Dispatcher.InvokeAsync(Threading.DispatcherPriority.Normal, () => Clicked?.Invoke(this, EventArgs.Empty));
+            return true;
         }
-        else if (LibDBus.dbus_message_is_method_call(msg, SniInterface, "ContextMenu") is not 0)
+
+        if (LibDBus.dbus_message_is_method_call(msg, SniInterface, "ContextMenu") is not 0)
         {
             SendEmptyReply(msg);
             Application.Current?.Dispatcher.InvokeAsync(Threading.DispatcherPriority.Normal, () => RightClicked?.Invoke(this, EventArgs.Empty));
+            return true;
         }
-        else if (LibDBus.dbus_message_is_method_call(msg, PropertiesInterface, "Get") is not 0)
+
+        if (LibDBus.dbus_message_is_method_call(msg, PropertiesInterface, "Get") is not 0)
         {
             HandlePropertyGet(msg);
+            return true;
         }
-        else if (LibDBus.dbus_message_is_method_call(msg, PropertiesInterface, "GetAll") is not 0)
+
+        if (LibDBus.dbus_message_is_method_call(msg, PropertiesInterface, "GetAll") is not 0)
         {
             HandlePropertyGetAll(msg);
+            return true;
         }
+
+        return false;
     }
 
     private static void SendEmptyReply(nint msg)
