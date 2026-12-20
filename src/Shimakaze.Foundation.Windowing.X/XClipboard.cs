@@ -23,7 +23,7 @@ internal sealed unsafe class XClipboard : IClipboard, IDisposable
     private readonly nuint _targetsAtom;
     private readonly nuint _propertyAtom;
     private nuint _helperWindow;
-    private readonly Dictionary<string, byte[]> _payloads = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, byte[]> _payloads = [];
     private string? _text;
     private string? _html;
     private byte[]? _imageData;
@@ -166,7 +166,7 @@ internal sealed unsafe class XClipboard : IClipboard, IDisposable
 
         if (owner == _helperWindow)
         {
-            List<ClipboardPayload> owned = new(_payloads.Count);
+            List<ClipboardPayload> owned = [with(_payloads.Count)];
             foreach (var (mediaType, data) in _payloads)
                 owned.Add(new ClipboardPayload(mediaType, data));
             return owned;

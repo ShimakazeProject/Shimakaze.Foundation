@@ -105,40 +105,40 @@ public sealed class XApplication : Application
     protected override void RunCore()
     {
         var budget = TimeSpan.FromMilliseconds(8);
-        while (!_cancellationTokenSource.IsCancellationRequested)
+        unsafe
         {
-            bool worked = ProcessDispatcherQueue(budget);
-
-            while (Display is not 0 && X11.XPending(Display) > 0)
+            X11.PollFd* pollFds = stackalloc X11.PollFd[2];
+            while (!_cancellationTokenSource.IsCancellationRequested)
             {
-                worked = true;
-                X11.XNextEvent(Display, out var xevent);
-                bool imeEnabled = !Windows.TryGetValue(xevent.Any.Window, out var imeWindow) || imeWindow.IsImeEnabled;
-                if (imeEnabled && X11.XFilterEvent(ref xevent, 0))
-                    continue;
+                bool worked = ProcessDispatcherQueue(budget);
 
-                if (xevent.Type is XEventType.SelectionRequest)
+                while (Display is not 0 && X11.XPending(Display) > 0)
                 {
-                    _clipboard.ProcessSelectionRequest(in xevent.SelectionRequest);
-                }
-                else if (xevent.Type is XEventType.KeyPress
-                    && xevent.Any.Window == X11.XDefaultRootWindow(Display))
-                {
-                    HandleRootKeyPress(in xevent.Key);
-                }
-                else if (Windows.TryGetValue(xevent.Any.Window, out var window))
-                {
-                    window.ProcessEvent(in xevent);
-                }
-            }
+                    worked = true;
+                    X11.XNextEvent(Display, out var xevent);
+                    bool imeEnabled = !Windows.TryGetValue(xevent.Any.Window, out var imeWindow) || imeWindow.IsImeEnabled;
+                    if (imeEnabled && X11.XFilterEvent(ref xevent, 0))
+                        continue;
 
-            if (!worked)
-            {
-                if (_wakeEventFd >= 0 && Display is not 0)
-                {
-                    unsafe
+                    if (xevent.Type is XEventType.SelectionRequest)
                     {
-                        X11.PollFd* pollFds = stackalloc X11.PollFd[2];
+                        _clipboard.ProcessSelectionRequest(in xevent.SelectionRequest);
+                    }
+                    else if (xevent.Type is XEventType.KeyPress
+                        && xevent.Any.Window == X11.XDefaultRootWindow(Display))
+                    {
+                        HandleRootKeyPress(in xevent.Key);
+                    }
+                    else if (Windows.TryGetValue(xevent.Any.Window, out var window))
+                    {
+                        window.ProcessEvent(in xevent);
+                    }
+                }
+
+                if (!worked)
+                {
+                    if (_wakeEventFd >= 0 && Display is not 0)
+                    {
                         pollFds[0] = new()
                         {
                             Fd = X11.XConnectionNumber(Display),
@@ -153,13 +153,13 @@ public sealed class XApplication : Application
                         if (X11.Poll(pollFds, 2, -1) > 0 && (pollFds[1].Revents & PollIn) != 0)
                         {
                             ulong value = 0;
-                            _ = X11.Read(_wakeEventFd, &value, (nuint)sizeof(ulong));
+                            _ = X11.Read(_wakeEventFd, &value, sizeof(ulong));
                         }
                     }
-                }
-                else
-                {
-                    Thread.Sleep(1);
+                    else
+                    {
+                        Thread.Sleep(1);
+                    }
                 }
             }
         }
@@ -171,7 +171,7 @@ public sealed class XApplication : Application
         if (_wakeEventFd >= 0)
         {
             ulong value = 1;
-            _ = X11.Write(_wakeEventFd, &value, (nuint)sizeof(ulong));
+            _ = X11.Write(_wakeEventFd, &value, sizeof(ulong));
         }
     }
 
@@ -342,11 +342,13 @@ public sealed class XApplication : Application
         return result;
     }
 
+#pragma warning disable IDE0072 // 仅映射 X11 支持的按键子集
     private static nuint MapKeyToKeySym(Key key) => key switch
+#pragma warning restore IDE0072
     {
         >= Key.A and <= Key.Z => (nuint)('a' + (key - Key.A)),
         >= Key.D1 and <= Key.D9 => (nuint)('1' + (key - Key.D1)),
-        Key.D0 => (nuint)'0',
+        Key.D0 => '0',
         >= Key.F1 and <= Key.F12 => (nuint)(0xFFBE + (key - Key.F1)),
         >= Key.F13 and <= Key.F24 => (nuint)(0xFFCA + (key - Key.F13)),
         Key.Escape => 0xFF1B,

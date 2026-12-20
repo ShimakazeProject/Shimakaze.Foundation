@@ -199,6 +199,7 @@ public sealed unsafe partial class WaylandApplication : Application
     protected override void RunCore()
     {
         var budget = TimeSpan.FromMilliseconds(8);
+        WaylandClient.PollFd* pollFds = stackalloc WaylandClient.PollFd[2];
         while (!_cancellationTokenSource.IsCancellationRequested)
         {
             bool worked = ProcessDispatcherQueue(budget);
@@ -214,7 +215,6 @@ public sealed unsafe partial class WaylandApplication : Application
 
                 _ = WaylandClient.wl_display_flush(Display);
 
-                WaylandClient.PollFd* pollFds = stackalloc WaylandClient.PollFd[2];
                 nuint nfds = 0;
                 pollFds[nfds++] = new()
                 {
@@ -248,7 +248,7 @@ public sealed unsafe partial class WaylandApplication : Application
                     if (nfds > 1 && (pollFds[1].Revents & PollIn) != 0)
                     {
                         ulong value = 0;
-                        _ = WaylandClient.Read(_wakeEventFd, &value, (nuint)sizeof(ulong));
+                        _ = WaylandClient.Read(_wakeEventFd, &value, sizeof(ulong));
                     }
                 }
                 else
@@ -268,7 +268,7 @@ public sealed unsafe partial class WaylandApplication : Application
         if (_wakeEventFd >= 0)
         {
             ulong value = 1;
-            _ = WaylandClient.Write(_wakeEventFd, &value, (nuint)sizeof(ulong));
+            _ = WaylandClient.Write(_wakeEventFd, &value, sizeof(ulong));
         }
     }
 
