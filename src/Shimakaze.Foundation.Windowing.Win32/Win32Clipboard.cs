@@ -31,7 +31,7 @@ internal sealed class Win32Clipboard : IClipboard
     public bool IsImageSupported => true;
 
     /// <inheritdoc />
-    public unsafe IEnumerable<ClipboardPayload> GetPayloads()
+    public IEnumerable<ClipboardPayload> GetPayloads()
     {
         if (!PInvoke.OpenClipboard(HWND.Null))
             return [];
@@ -72,7 +72,7 @@ internal sealed class Win32Clipboard : IClipboard
     }
 
     /// <inheritdoc />
-    public unsafe void SetPayloads(params ReadOnlySpan<ClipboardPayload> payloads)
+    public void SetPayloads(params ReadOnlySpan<ClipboardPayload> payloads)
     {
         if (!PInvoke.OpenClipboard(HWND.Null))
             return;
@@ -93,6 +93,8 @@ internal sealed class Win32Clipboard : IClipboard
                         break;
                     case MediaTypePng when CfPng is not 0:
                         WriteRawBytes(CfPng, payload.Data.Span);
+                        break;
+                    default:
                         break;
                 }
             }

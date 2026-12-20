@@ -309,7 +309,7 @@ internal sealed partial class Win32FileDialog : IFileDialog
                 LpstrTitle = lpstrTitle,
                 Flags = flags
             };
-            return GetOpenFileNameW(ref ofn);
+            return GetOpenFileNameW(&ofn);
         }
 
         OPENFILENAMEW ofn64 = new()
@@ -323,7 +323,7 @@ internal sealed partial class Win32FileDialog : IFileDialog
             LpstrTitle = lpstrTitle,
             Flags = flags
         };
-        return GetOpenFileNameW(ref ofn64);
+        return GetOpenFileNameW(&ofn64);
     }
 
     private static unsafe bool CallGetSaveFileName(
@@ -348,7 +348,7 @@ internal sealed partial class Win32FileDialog : IFileDialog
                 LpstrTitle = lpstrTitle,
                 Flags = flags
             };
-            return GetSaveFileNameW(ref ofn);
+            return GetSaveFileNameW(&ofn);
         }
 
         OPENFILENAMEW ofn64 = new()
@@ -362,24 +362,24 @@ internal sealed partial class Win32FileDialog : IFileDialog
             LpstrTitle = lpstrTitle,
             Flags = flags
         };
-        return GetSaveFileNameW(ref ofn64);
+        return GetSaveFileNameW(&ofn64);
     }
 
     [LibraryImport("comdlg32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetOpenFileNameW(ref OPENFILENAMEW lpofn);
+    private static unsafe partial bool GetOpenFileNameW(OPENFILENAMEW* lpofn);
 
     [LibraryImport("comdlg32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetOpenFileNameW(ref OPENFILENAMEW_X86 lpofn);
+    private static unsafe partial bool GetOpenFileNameW(OPENFILENAMEW_X86* lpofn);
 
     [LibraryImport("comdlg32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetSaveFileNameW(ref OPENFILENAMEW lpofn);
+    private static unsafe partial bool GetSaveFileNameW(OPENFILENAMEW* lpofn);
 
     [LibraryImport("comdlg32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetSaveFileNameW(ref OPENFILENAMEW_X86 lpofn);
+    private static unsafe partial bool GetSaveFileNameW(OPENFILENAMEW_X86* lpofn);
 
     [StructLayout(LayoutKind.Sequential, Pack = 1, CharSet = CharSet.Unicode)]
     private unsafe struct OPENFILENAMEW_X86

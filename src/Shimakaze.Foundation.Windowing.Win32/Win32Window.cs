@@ -338,7 +338,9 @@ public sealed unsafe partial class Win32Window : Window
             if (_hwnd.IsNull)
                 return 1.0f;
 
-            uint dpi = PInvoke.GetDpiForWindow(_hwnd);
+            uint dpi = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393)
+                ? PInvoke.GetDpiForWindow(_hwnd)
+                : 96u;
             return dpi is 0 ? 1.0f : dpi / 96.0f;
         }
     }
@@ -364,7 +366,9 @@ public sealed unsafe partial class Win32Window : Window
             };
             var style = (WINDOW_STYLE)PInvoke.GetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE);
             var exStyle = (WINDOW_EX_STYLE)PInvoke.GetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
-            uint dpi = PInvoke.GetDpiForWindow(_hwnd);
+            uint dpi = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393)
+                ? PInvoke.GetDpiForWindow(_hwnd)
+                : 96u;
             if (dpi is not 0 && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393))
                 PInvoke.AdjustWindowRectExForDpi(ref rect, style, false, exStyle, dpi);
             else

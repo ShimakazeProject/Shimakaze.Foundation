@@ -169,7 +169,7 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
                 data32.SzTip[maxLen] = '\0';
             }
 
-            return Shell_NotifyIconW((uint)message, ref data32);
+            return Shell_NotifyIconW((uint)message, &data32);
         }
 
         NOTIFYICONDATAW data = new()
@@ -189,7 +189,7 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
             data.SzTip[maxLen] = '\0';
         }
 
-        return Shell_NotifyIconW((uint)message, ref data);
+        return Shell_NotifyIconW((uint)message, &data);
     }
 
     private static void EnsureClassRegistered()
@@ -238,11 +238,11 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
 
     [LibraryImport("shell32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool Shell_NotifyIconW(uint dwMessage, ref NOTIFYICONDATAW lpData);
+    private static partial bool Shell_NotifyIconW(uint dwMessage, NOTIFYICONDATAW* lpData);
 
     [LibraryImport("shell32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool Shell_NotifyIconW(uint dwMessage, ref NOTIFYICONDATAW_X86 lpData);
+    private static partial bool Shell_NotifyIconW(uint dwMessage, NOTIFYICONDATAW_X86* lpData);
 
     [StructLayout(LayoutKind.Sequential, Pack = 1, CharSet = CharSet.Unicode)]
     private struct NOTIFYICONDATAW_X86
