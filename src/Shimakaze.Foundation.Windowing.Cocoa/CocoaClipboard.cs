@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text;
 
 using Shimakaze.Foundation.Windowing.Cocoa.Native;
 
@@ -18,65 +20,100 @@ internal sealed class CocoaClipboard : IClipboard
     private const string PasteboardTypeTiff = "public.tiff";
 
     /// <inheritdoc />
-    public bool IsHtmlSupported => true;
-
-    /// <inheritdoc />
-    public bool IsImageSupported => true;
-
-    /// <inheritdoc />
-    public string? GetText() => GetStringForType(PasteboardTypeString);
-
-    /// <inheritdoc />
-    public void SetText(string text)
+    public IEnumerable<ClipboardPayload> Get()
     {
-        ArgumentNullException.ThrowIfNull(text);
         using AutoReleasePool pool = new();
         nint pasteboard = AppKit.Call("NSPasteboard", "generalPasteboard");
         if (pasteboard is 0)
-            return;
+            yield break;
 
-        ObjC.Call(pasteboard, "clearContents");
-        nint nsType = NSStringMarshaller.ConvertToUnmanaged(PasteboardTypeString);
-        nint nsValue = NSStringMarshaller.ConvertToUnmanaged(text);
-        _ = ObjC.Call(pasteboard, "setString:forType:", nsValue, nsType);
+        string? text = GetStringForType(pasteboard, PasteboardTypeString);
+        if (text is not null)
+            yield return new(MediaTypes.TextPlain, Encoding.UTF8.GetBytes(text));
+
+        string? html = GetStringForType(pasteboard, PasteboardTypeHtml);
+        if (html is not null)
+            yield return new(MediaTypes.TextHtml, Encoding.UTF8.GetBytes(html));
+
+        byte[]? image = GetImageBytes(pasteboard);
+        if (image is { Length: > 0 })
+            yield return new(MediaTypes.ImagePng, image);
     }
 
     /// <inheritdoc />
-    public string? GetHtml() => GetStringForType(PasteboardTypeHtml);
-
-    /// <inheritdoc />
-    public void SetHtml(string html)
+    public unsafe void Set(params ReadOnlySpan<ClipboardPayload> payloads)
     {
-        ArgumentNullException.ThrowIfNull(html);
         using AutoReleasePool pool = new();
         nint pasteboard = AppKit.Call("NSPasteboard", "generalPasteboard");
         if (pasteboard is 0)
             return;
 
-        // 保留剪贴板上当前可能已写入的纯文本备用项，使同一粘贴周期内文本与 HTML 可共存（如示例 F9 同时写入 Text 和 HTML）。
-        string? existingText = GetStringForType(PasteboardTypeString);
         ObjC.Call(pasteboard, "clearContents");
+        if (payloads.IsEmpty)
+            return;
 
-        nint nsHtmlType = NSStringMarshaller.ConvertToUnmanaged(PasteboardTypeHtml);
-        nint nsHtmlValue = NSStringMarshaller.ConvertToUnmanaged(html);
-        _ = ObjC.Call(pasteboard, "setString:forType:", nsHtmlValue, nsHtmlType);
-
-        if (!string.IsNullOrEmpty(existingText))
+        foreach (var payload in payloads)
         {
-            nint nsTextType = NSStringMarshaller.ConvertToUnmanaged(PasteboardTypeString);
-            nint nsTextValue = NSStringMarshaller.ConvertToUnmanaged(existingText);
-            _ = ObjC.Call(pasteboard, "setString:forType:", nsTextValue, nsTextType);
+            if (payload.Data.IsEmpty)
+                continue;
+
+            string? pasteboardType = MapMediaTypeToPasteboardType(payload.MediaType);
+            if (pasteboardType is null)
+                continue;
+
+            if (pasteboardType is PasteboardTypeString or PasteboardTypeHtml)
+            {
+                string value = Encoding.UTF8.GetString(payload.Data.Span);
+                nint nsType = NSStringMarshaller.ConvertToUnmanaged(pasteboardType);
+                nint nsValue = NSStringMarshaller.ConvertToUnmanaged(value);
+                _ = ObjC.Call(pasteboard, "setString:forType:", nsValue, nsType);
+            }
+            else
+            {
+                fixed (byte* pBytes = payload.Data.Span)
+                {
+                    nint nsDataClass = ObjC.GetClass("NSData");
+                    nint nsData = ObjC.Call(nsDataClass, "dataWithBytes:length:", (nint)pBytes, payload.Data.Length);
+                    if (nsData is not 0)
+                    {
+                        nint nsType = NSStringMarshaller.ConvertToUnmanaged(pasteboardType);
+                        _ = ObjC.Call(pasteboard, "setData:forType:", nsData, nsType);
+                    }
+                }
+            }
         }
     }
 
     /// <inheritdoc />
-    public byte[]? GetImage()
+    public void Clear()
     {
         using AutoReleasePool pool = new();
         nint pasteboard = AppKit.Call("NSPasteboard", "generalPasteboard");
         if (pasteboard is 0)
-            return null;
+            return;
 
+        ObjC.Call(pasteboard, "clearContents");
+    }
+
+    private static string? MapMediaTypeToPasteboardType(string mediaType)
+        => mediaType switch
+        {
+            MediaTypes.TextPlain => PasteboardTypeString,
+            MediaTypes.TextHtml => PasteboardTypeHtml,
+            MediaTypes.ImagePng => PasteboardTypePng,
+            "image/tiff" => PasteboardTypeTiff,
+            _ => null,
+        };
+
+    private static string? GetStringForType(nint pasteboard, string pasteboardType)
+    {
+        nint nsType = NSStringMarshaller.ConvertToUnmanaged(pasteboardType);
+        nint nsString = ObjC.Call(pasteboard, "stringForType:", nsType);
+        return NSStringMarshaller.ConvertToManaged(nsString);
+    }
+
+    private static byte[]? GetImageBytes(nint pasteboard)
+    {
         nint nsPngType = NSStringMarshaller.ConvertToUnmanaged(PasteboardTypePng);
         nint nsData = ObjC.Call(pasteboard, "dataForType:", nsPngType);
 
@@ -109,52 +146,10 @@ internal sealed class CocoaClipboard : IClipboard
         return result;
     }
 
-    /// <inheritdoc />
-    public unsafe void SetImage(byte[] imageData)
+    private static class MediaTypes
     {
-        ArgumentNullException.ThrowIfNull(imageData);
-        using AutoReleasePool pool = new();
-
-        nint pasteboard = AppKit.Call("NSPasteboard", "generalPasteboard");
-        if (pasteboard is 0)
-            return;
-
-        ObjC.Call(pasteboard, "clearContents");
-        if (imageData.Length is 0)
-            return;
-
-        fixed (byte* pBytes = imageData)
-        {
-            nint nsDataClass = ObjC.GetClass("NSData");
-            nint nsData = ObjC.Call(nsDataClass, "dataWithBytes:length:", (nint)pBytes, imageData.Length);
-            if (nsData is not 0)
-            {
-                nint nsType = NSStringMarshaller.ConvertToUnmanaged(PasteboardTypePng);
-                _ = ObjC.Call(pasteboard, "setData:forType:", nsData, nsType);
-            }
-        }
-    }
-
-    /// <inheritdoc />
-    public void Clear()
-    {
-        using AutoReleasePool pool = new();
-        nint pasteboard = AppKit.Call("NSPasteboard", "generalPasteboard");
-        if (pasteboard is 0)
-            return;
-
-        ObjC.Call(pasteboard, "clearContents");
-    }
-
-    private static string? GetStringForType(string pasteboardType)
-    {
-        using AutoReleasePool pool = new();
-        nint pasteboard = AppKit.Call("NSPasteboard", "generalPasteboard");
-        if (pasteboard is 0)
-            return null;
-
-        nint nsType = NSStringMarshaller.ConvertToUnmanaged(pasteboardType);
-        nint nsString = ObjC.Call(pasteboard, "stringForType:", nsType);
-        return NSStringMarshaller.ConvertToManaged(nsString);
+        public const string TextPlain = "text/plain";
+        public const string TextHtml = "text/html";
+        public const string ImagePng = "image/png";
     }
 }

@@ -254,11 +254,8 @@ public sealed unsafe partial class CocoaWindow
         if (!Delegates.TryGetValue(self, out var window))
             return 1;
 
-        if (!window.RequestClose())
-            return 0;
-
-        window.DestroyNativeWindow(raiseClosed: true);
-        return 0;
+        // 返回 YES (1) 让 AppKit 执行标准的关闭流程并触发 windowWillClose: 进行清理。
+        return window.RequestClose() ? (byte)1 : (byte)0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

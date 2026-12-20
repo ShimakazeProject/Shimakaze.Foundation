@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 
 using Shimakaze.Foundation.Windowing;
 using Shimakaze.Foundation.Windowing.Cocoa;
@@ -135,22 +136,15 @@ window.Closing += (_, e) =>
     if (allowClose)
         return;
 
-    if (!app.Capabilities.HasFlag(ApplicationCapabilities.MessageBox) || app.MessageBox is null)
+    if (!app.Capabilities.HasFlag(ApplicationCapabilities.MessageBox)
+        || app.MessageBox is null)
     {
         Console.WriteLine("当前平台不支持 MessageBox，默认允许关闭（Yes）。");
         return;
     }
 
     e.Cancel = true;
-    _ = app.MessageBox.ShowAsync(window, "确定要退出示例程序吗？", "退出确认", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
-        .ContinueWith(t =>
-        {
-            if (t.Result is MessageBoxResult.Yes)
-            {
-                allowClose = true;
-                app.Dispatcher.InvokeAsync(DispatcherPriority.Normal, () => window.Close());
-            }
-        }, System.Threading.Tasks.TaskScheduler.Default);
+    _ = PromptCloseAsync(app, window);
 };
 window.Closed += (_, _) =>
 {
@@ -213,29 +207,31 @@ void HandleShortcutKey(Application app, Window window, KeyEventArgs e)
     {
         window.InputMode = window.InputMode is InputMode.Standard ? InputMode.Raw : InputMode.Standard;
     }
-    else if (e.Key is Key.F9 && app.Clipboard is not null)
+    else if (e.Key is Key.F9
+        && app.Clipboard is not null)
     {
-        if (app.Clipboard.IsImageSupported && app.Clipboard.GetImage() is { Length: > 0 } img)
+        if (app.Clipboard.GetImage() is { Length: > 0 } img)
             Console.WriteLine($"[图片] ({img.Length} bytes)");
-        if (app.Clipboard.IsHtmlSupported && app.Clipboard.GetHtml() is { Length: > 0 } html)
+        if (app.Clipboard.GetHtml() is { Length: > 0 } html)
             Console.WriteLine($"[HTML] {html}");
         if (app.Clipboard.GetText() is { Length: > 0 } text)
             Console.WriteLine($"[文本] {text}");
 
-        app.Clipboard.SetText("Hello from Shimakaze.Foundation!");
-        if (app.Clipboard.IsHtmlSupported && !e.Modifiers.HasFlag(KeyModifiers.Shift))
-            app.Clipboard.SetHtml("<b>Hello HTML</b>");
+        if (!e.Modifiers.HasFlag(KeyModifiers.Shift))
+            app.Clipboard.SetHtml("<b>Hello HTML</b>", "Hello from Shimakaze.Foundation!");
+        else
+            app.Clipboard.SetText("Hello from Shimakaze.Foundation!");
     }
     else if (e.Key is Key.F10)
     {
-        if (!app.Capabilities.HasFlag(ApplicationCapabilities.FileDialog) || app.FileDialog is null)
+        if (!app.Capabilities.HasFlag(ApplicationCapabilities.FileDialog)
+            || app.FileDialog is null)
         {
             Console.WriteLine("当前平台不支持 FileDialog。");
             return;
         }
 
-        _ = app.FileDialog.OpenFileAsync(window, new() { Title = "选择文件", AllowMultiple = true })
-            .ContinueWith(static t => Console.WriteLine($"OpenFile: {string.Join(", ", t.Result)}"), System.Threading.Tasks.TaskScheduler.Default);
+        _ = OpenFilesAsync(app, window);
     }
     else if (e.Key is Key.F11)
     {
@@ -246,6 +242,36 @@ void HandleShortcutKey(Application app, Window window, KeyEventArgs e)
     {
         showMouseMove = !showMouseMove;
         Console.WriteLine($"MouseMove logging {(showMouseMove ? "enabled" : "disabled")}");
+    }
+}
+
+async Task PromptCloseAsync(Application app, Window window)
+{
+    try
+    {
+        var result = await app.MessageBox!.ShowAsync(window, "确定要退出示例程序吗？", "退出确认", MessageBoxButtons.YesNo, MessageBoxIcon.Question).ConfigureAwait(false);
+        if (result is MessageBoxResult.Yes)
+        {
+            allowClose = true;
+            await app.Dispatcher.InvokeAsync(DispatcherPriority.Normal, () => window.Close()).ConfigureAwait(false);
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"关闭确认对话框失败: {ex.Message}");
+    }
+}
+
+static async Task OpenFilesAsync(Application app, Window window)
+{
+    try
+    {
+        var files = await app.FileDialog!.OpenFileAsync(window, new() { Title = "选择文件", AllowMultiple = true }).ConfigureAwait(false);
+        Console.WriteLine($"OpenFile: {string.Join(", ", files)}");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"打开文件对话框失败: {ex.Message}");
     }
 }
 

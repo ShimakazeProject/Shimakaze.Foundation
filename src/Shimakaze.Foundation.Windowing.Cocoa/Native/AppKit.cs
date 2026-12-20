@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace Shimakaze.Foundation.Windowing.Cocoa.Native;
 
@@ -8,6 +9,7 @@ internal static partial class AppKit
     private const string CoreGraphicsFramework = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
     private const string CoreVideoFramework = "/System/Library/Frameworks/CoreVideo.framework/CoreVideo";
 
+    private static readonly Lock InitLock = new();
     private static bool s_initialized;
 
     /// <summary>
@@ -18,8 +20,14 @@ internal static partial class AppKit
         if (s_initialized)
             return;
 
-        _ = NSApplicationLoad();
-        s_initialized = true;
+        using (InitLock.EnterScope())
+        {
+            if (s_initialized)
+                return;
+
+            _ = NSApplicationLoad();
+            s_initialized = true;
+        }
     }
 
     public static nint GetClass(string name)
