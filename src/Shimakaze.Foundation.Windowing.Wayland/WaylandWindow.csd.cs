@@ -7,9 +7,9 @@ namespace Shimakaze.Foundation.Windowing.Wayland;
 
 public sealed unsafe partial class WaylandWindow
 {
-    private void DrawWindowContent(int width, int height)
+    private void DrawWindowContent(int width, int height, int offset = 0)
     {
-        Span<uint> pixels = new((void*)_shmMap, width * height);
+        Span<uint> pixels = new((byte*)_shmMap + offset, width * height);
         pixels.Fill(0xFFF0F0F0u);
 
         if (!UseClientDecorations)

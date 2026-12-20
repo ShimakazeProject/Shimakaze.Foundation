@@ -207,6 +207,32 @@ internal static unsafe partial class X11
     internal static partial int XCloseIM(nint im);
 
     [LibraryImport(X11Lib)]
+    internal static partial int XConnectionNumber(nint display);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PollFd
+    {
+        public int Fd;
+        public short Events;
+        public short Revents;
+    }
+
+    [LibraryImport(CLib, EntryPoint = "poll", SetLastError = true)]
+    internal static partial int Poll(PollFd* fds, nuint nfds, int timeout);
+
+    [LibraryImport(CLib, EntryPoint = "eventfd", SetLastError = true)]
+    internal static partial int EventFd(uint initval, int flags);
+
+    [LibraryImport(CLib, EntryPoint = "read", SetLastError = true)]
+    internal static partial nint Read(int fd, void* buf, nuint count);
+
+    [LibraryImport(CLib, EntryPoint = "write", SetLastError = true)]
+    internal static partial nint Write(int fd, void* buf, nuint count);
+
+    [LibraryImport(CLib, EntryPoint = "close", SetLastError = true)]
+    internal static partial int Close(int fd);
+
+    [LibraryImport(X11Lib)]
     internal static partial nint XCreateIC(
         nint im,
         [MarshalAs(UnmanagedType.LPStr)] string attr1,

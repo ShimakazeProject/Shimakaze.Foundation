@@ -41,6 +41,7 @@ public sealed unsafe partial class WaylandWindow : Window
     private int _shmCapacity;
     private int _bufferWidth;
     private int _bufferHeight;
+    private int _bufferSlot;
     private bool _bufferReleased;
     private bool _bufferAttached;
     private bool _configured;
@@ -680,10 +681,11 @@ public sealed unsafe partial class WaylandWindow : Window
 
         int stride = width * 4;
         int size = stride * height;
-        if (!EnsureShmPool(size))
+        if (!EnsureShmPool(size * 2))
             return false;
 
-        DrawWindowContent(width, height);
+        int offset = _bufferSlot * size;
+        DrawWindowContent(width, height, offset);
 
         nint buffer = WaylandClient.wl_proxy_marshal_flags(
             _shmPool,
@@ -692,13 +694,15 @@ public sealed unsafe partial class WaylandWindow : Window
             WaylandClient.wl_proxy_get_version(_shmPool),
             0,
             0,
-            0,
+            offset,
             width,
             height,
             stride,
             0u);
         if (buffer is 0)
             return false;
+
+        _bufferSlot ^= 1;
 
         _ = WaylandClient.wl_proxy_add_listener(buffer, _bufferListener, GCHandle.ToIntPtr(_selfHandle));
         if (_shmBuffer is not 0)

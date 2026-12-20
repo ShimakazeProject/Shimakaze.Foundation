@@ -17,7 +17,11 @@ namespace Shimakaze.Foundation.Windowing.X;
 [SupportedOSPlatform("linux")]
 public sealed class XApplication : Application
 {
+    private const short PollIn = 0x0001;
+    private const int EfdNonblock = 0x00000800;
+    private const int EfdCloexec = 0x00080000;
     private readonly CancellationTokenSource _cancellationTokenSource = new();
+    private int _wakeEventFd = -1;
     private readonly XClipboard _clipboard;
     private readonly Dictionary<int, (int KeyCode, uint Modifiers, Key Key, KeyModifiers KeyModifiers)> _hotkeys = [];
     internal readonly ConcurrentDictionary<nuint, XWindow> Windows = new();
@@ -59,6 +63,15 @@ public sealed class XApplication : Application
         Display = X11.XOpenDisplay(null);
         if (Display is 0)
             throw new InvalidOperationException("无法连接到 X11 显示服务器。");
+
+        try
+        {
+            _wakeEventFd = X11.EventFd(0, EfdNonblock | EfdCloexec);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            _wakeEventFd = -1;
+        }
 
         _clipboard = new(this);
         X11.setlocale(0, string.Empty);
@@ -120,13 +133,46 @@ public sealed class XApplication : Application
             }
 
             if (!worked)
-                Thread.Sleep(1);
+            {
+                if (_wakeEventFd >= 0 && Display is not 0)
+                {
+                    unsafe
+                    {
+                        X11.PollFd* pollFds = stackalloc X11.PollFd[2];
+                        pollFds[0] = new()
+                        {
+                            Fd = X11.XConnectionNumber(Display),
+                            Events = PollIn,
+                        };
+                        pollFds[1] = new()
+                        {
+                            Fd = _wakeEventFd,
+                            Events = PollIn,
+                        };
+
+                        if (X11.Poll(pollFds, 2, -1) > 0 && (pollFds[1].Revents & PollIn) != 0)
+                        {
+                            ulong value = 0;
+                            _ = X11.Read(_wakeEventFd, &value, (nuint)sizeof(ulong));
+                        }
+                    }
+                }
+                else
+                {
+                    Thread.Sleep(1);
+                }
+            }
         }
     }
 
     /// <inheritdoc />
-    protected override void WakeUpMainLoop()
+    protected override unsafe void WakeUpMainLoop()
     {
+        if (_wakeEventFd >= 0)
+        {
+            ulong value = 1;
+            _ = X11.Write(_wakeEventFd, &value, (nuint)sizeof(ulong));
+        }
     }
 
     /// <inheritdoc />
@@ -258,6 +304,12 @@ public sealed class XApplication : Application
         {
             _ = X11.XCloseDisplay(Display);
             Display = 0;
+        }
+
+        if (_wakeEventFd >= 0)
+        {
+            _ = X11.Close(_wakeEventFd);
+            _wakeEventFd = -1;
         }
 
         base.Dispose(disposing);
