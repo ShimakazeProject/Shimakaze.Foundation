@@ -3,7 +3,7 @@
 /// <summary>
 /// 指定操作在 <see cref="Dispatcher"/> 中的调度优先级。
 /// </summary>
-public enum DispatcherPriority : int
+public enum DispatcherPriority : byte
 {
     /// <summary>
     /// 空闲优先级。仅当没有更高优先级的操作等待时执行。

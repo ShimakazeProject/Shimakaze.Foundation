@@ -3,7 +3,7 @@ namespace Shimakaze.Foundation.Windowing;
 /// <summary>
 /// 指定窗口的显示状态。
 /// </summary>
-public enum WindowState
+public enum WindowState : byte
 {
     /// <summary>
     /// 窗口处于常规大小和位置。

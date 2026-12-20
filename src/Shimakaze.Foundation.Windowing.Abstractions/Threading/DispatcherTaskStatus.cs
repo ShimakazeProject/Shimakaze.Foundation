@@ -3,7 +3,7 @@
 /// <summary>
 /// 表示 <see cref="IDispatcherTask"/> 的当前执行状态。
 /// </summary>
-public enum DispatcherTaskStatus
+public enum DispatcherTaskStatus : byte
 {
     /// <summary>
     /// 任务已创建并等待调度器执行。
