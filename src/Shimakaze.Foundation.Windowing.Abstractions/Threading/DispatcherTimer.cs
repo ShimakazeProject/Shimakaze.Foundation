@@ -6,15 +6,24 @@ namespace Shimakaze.Foundation.Windowing.Threading;
 /// <summary>
 /// 表示按指定时间间隔在 <see cref="Dispatcher"/> 线程上周期性触发的定时器。
 /// </summary>
-public sealed class DispatcherTimer : IDisposable
+/// <remarks>
+/// 使用指定的调度器和优先级初始化 <see cref="DispatcherTimer"/> 类的新实例。
+/// </remarks>
+/// <param name="dispatcher">
+/// 用于派发 <see cref="Tick"/> 事件的调度器。
+/// </param>
+/// <param name="priority">
+/// 派发 <see cref="Tick"/> 事件时使用的优先级。
+/// </param>
+public sealed class DispatcherTimer(Dispatcher dispatcher, DispatcherPriority priority = DispatcherPriority.Normal) : IDisposable
 {
     private static readonly TimeSpan MaxInterval = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
-    private readonly Dispatcher _dispatcher;
-    private readonly DispatcherPriority _priority;
+    private readonly Dispatcher _dispatcher = dispatcher;
+    private readonly DispatcherPriority _priority = priority;
     private readonly Lock _lock = new();
     private Timer? _timer;
-    private TimeSpan _interval;
+    private TimeSpan _interval = TimeSpan.FromMilliseconds(16);
     private bool _isEnabled;
     private bool _disposed;
     private int _tickPending;
@@ -25,22 +34,6 @@ public sealed class DispatcherTimer : IDisposable
     public DispatcherTimer()
         : this(Application.Current.Dispatcher, DispatcherPriority.Normal)
     {
-    }
-
-    /// <summary>
-    /// 使用指定的调度器和优先级初始化 <see cref="DispatcherTimer"/> 类的新实例。
-    /// </summary>
-    /// <param name="dispatcher">
-    /// 用于派发 <see cref="Tick"/> 事件的调度器。
-    /// </param>
-    /// <param name="priority">
-    /// 派发 <see cref="Tick"/> 事件时使用的优先级。
-    /// </param>
-    public DispatcherTimer(Dispatcher dispatcher, DispatcherPriority priority = DispatcherPriority.Normal)
-    {
-        _dispatcher = dispatcher;
-        _priority = priority;
-        _interval = TimeSpan.FromMilliseconds(16);
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -378,7 +379,7 @@ public sealed class XdgDBusLoop : IDisposable
             return false;
 
         bool handled = false;
-        foreach (Func<nint, bool> handler in handlers.GetInvocationList())
+        foreach (var handler in handlers.GetInvocationList().Cast<Func<nint, bool>>())
         {
             if (handler(message))
                 handled = true;

@@ -253,7 +253,7 @@ async Task PromptCloseAsync(Application app, Window window)
         if (result is MessageBoxResult.Yes)
         {
             allowClose = true;
-            await app.Dispatcher.InvokeAsync(DispatcherPriority.Normal, () => window.Close());
+            await app.Dispatcher.InvokeAsync(DispatcherPriority.Normal, window.Close);
         }
     }
     catch (Exception ex)
