@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.Versioning;
 using System.Text;
@@ -16,6 +17,10 @@ namespace Shimakaze.Foundation.Windowing.Win32;
 internal sealed class Win32Clipboard : IClipboard
 {
     private const uint CfUnicodeText = 13u;
+    private const string MediaTypePlainText = "text/plain";
+    private const string MediaTypeHtml = "text/html";
+    private const string MediaTypePng = "image/png";
+
     private static readonly uint CfHtml = PInvoke.RegisterClipboardFormat("HTML Format");
     private static readonly uint CfPng = PInvoke.RegisterClipboardFormat("PNG");
 
@@ -26,33 +31,39 @@ internal sealed class Win32Clipboard : IClipboard
     public bool IsImageSupported => true;
 
     /// <inheritdoc />
-    public unsafe string? GetText()
+    public unsafe IEnumerable<ClipboardPayload> Get()
     {
-        if (!PInvoke.IsClipboardFormatAvailable(CfUnicodeText))
-            return null;
-
         if (!PInvoke.OpenClipboard(HWND.Null))
-            return null;
+            return [];
 
         try
         {
-            var handle = PInvoke.GetClipboardData(CfUnicodeText);
-            if (handle.IsNull)
-                return null;
+            List<ClipboardPayload> payloads = [];
 
-            HGLOBAL hGlobal = new(handle.Value);
-            void* ptr = PInvoke.GlobalLock(hGlobal);
-            if (ptr is null)
-                return null;
+            if (PInvoke.IsClipboardFormatAvailable(CfUnicodeText))
+            {
+                string? text = ReadUnicodeText();
+                if (text is not null)
+                    payloads.Add(new(MediaTypePlainText, Encoding.UTF8.GetBytes(text)));
+            }
 
-            try
+            if (CfHtml is not 0
+                && PInvoke.IsClipboardFormatAvailable(CfHtml))
             {
-                return new string((char*)ptr);
+                string? html = ReadCfHtml();
+                if (html is not null)
+                    payloads.Add(new(MediaTypeHtml, Encoding.UTF8.GetBytes(html)));
             }
-            finally
+
+            if (CfPng is not 0
+                && PInvoke.IsClipboardFormatAvailable(CfPng))
             {
-                PInvoke.GlobalUnlock(hGlobal);
+                byte[]? png = ReadRawFormat(CfPng);
+                if (png is not null)
+                    payloads.Add(new(MediaTypePng, png));
             }
+
+            return payloads;
         }
         finally
         {
@@ -61,10 +72,8 @@ internal sealed class Win32Clipboard : IClipboard
     }
 
     /// <inheritdoc />
-    public unsafe void SetText(string text)
+    public unsafe void Set(params ReadOnlySpan<ClipboardPayload> payloads)
     {
-        ArgumentNullException.ThrowIfNull(text);
-
         if (!PInvoke.OpenClipboard(HWND.Null))
             return;
 
@@ -72,75 +81,20 @@ internal sealed class Win32Clipboard : IClipboard
         {
             PInvoke.EmptyClipboard();
 
-            nuint byteCount = (nuint)((text.Length + 1) * sizeof(char));
-            var hGlobal = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, byteCount);
-            if (hGlobal.IsNull)
-                return;
-
-            void* ptr = PInvoke.GlobalLock(hGlobal);
-            if (ptr is null)
+            foreach (var payload in payloads)
             {
-                PInvoke.GlobalFree(hGlobal);
-                return;
-            }
-
-            try
-            {
-                char* chars = (char*)ptr;
-                text.AsSpan().CopyTo(new Span<char>(chars, text.Length));
-                chars[text.Length] = '\0';
-            }
-            finally
-            {
-                PInvoke.GlobalUnlock(hGlobal);
-            }
-
-            var result = PInvoke.SetClipboardData(CfUnicodeText, new HANDLE(hGlobal.Value));
-            if (result.IsNull)
-                PInvoke.GlobalFree(hGlobal);
-        }
-        finally
-        {
-            PInvoke.CloseClipboard();
-        }
-    }
-
-    /// <inheritdoc />
-    public unsafe string? GetHtml()
-    {
-        if (CfHtml is 0 || !PInvoke.IsClipboardFormatAvailable(CfHtml))
-            return null;
-
-        if (!PInvoke.OpenClipboard(HWND.Null))
-            return null;
-
-        try
-        {
-            var handle = PInvoke.GetClipboardData(CfHtml);
-            if (handle.IsNull)
-                return null;
-
-            HGLOBAL hGlobal = new(handle.Value);
-            nuint size = PInvoke.GlobalSize(hGlobal);
-            if (size is 0)
-                return null;
-
-            void* ptr = PInvoke.GlobalLock(hGlobal);
-            if (ptr is null)
-                return null;
-
-            try
-            {
-                ReadOnlySpan<byte> bytes = new(ptr, (int)size);
-                int nullIndex = bytes.IndexOf((byte)0);
-                if (nullIndex >= 0)
-                    bytes = bytes[..nullIndex];
-
-                return ParseCfHtml(bytes);
-            }
-            finally
-            {
-                PInvoke.GlobalUnlock(hGlobal);
+                switch (payload.MediaType)
+                {
+                    case MediaTypePlainText:
+                        WriteUnicodeText(Encoding.UTF8.GetString(payload.Data.Span));
+                        break;
+                    case MediaTypeHtml when CfHtml is not 0:
+                        WriteNullTerminatedBytes(CfHtml, FormatCfHtml(Encoding.UTF8.GetString(payload.Data.Span)));
+                        break;
+                    case MediaTypePng when CfPng is not 0:
+                        WriteRawBytes(CfPng, payload.Data.Span);
+                        break;
+                }
             }
         }
         finally
@@ -150,46 +104,14 @@ internal sealed class Win32Clipboard : IClipboard
     }
 
     /// <inheritdoc />
-    public unsafe void SetHtml(string html)
+    public void Clear()
     {
-        ArgumentNullException.ThrowIfNull(html);
-
-        if (CfHtml is 0)
-            return;
-
         if (!PInvoke.OpenClipboard(HWND.Null))
             return;
 
         try
         {
             PInvoke.EmptyClipboard();
-
-            byte[] payload = FormatCfHtml(html);
-            var hGlobal = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, (nuint)(payload.Length + 1));
-            if (hGlobal.IsNull)
-                return;
-
-            void* ptr = PInvoke.GlobalLock(hGlobal);
-            if (ptr is null)
-            {
-                PInvoke.GlobalFree(hGlobal);
-                return;
-            }
-
-            try
-            {
-                Span<byte> target = new(ptr, payload.Length + 1);
-                payload.AsSpan().CopyTo(target);
-                target[payload.Length] = 0;
-            }
-            finally
-            {
-                PInvoke.GlobalUnlock(hGlobal);
-            }
-
-            var result = PInvoke.SetClipboardData(CfHtml, new HANDLE(hGlobal.Value));
-            if (result.IsNull)
-                PInvoke.GlobalFree(hGlobal);
         }
         finally
         {
@@ -197,90 +119,168 @@ internal sealed class Win32Clipboard : IClipboard
         }
     }
 
-    /// <inheritdoc />
-    public unsafe byte[]? GetImage()
+    private static unsafe string? ReadUnicodeText()
     {
-        if (CfPng is 0 || !PInvoke.IsClipboardFormatAvailable(CfPng))
+        var handle = PInvoke.GetClipboardData(CfUnicodeText);
+        if (handle.IsNull)
             return null;
 
-        if (!PInvoke.OpenClipboard(HWND.Null))
+        HGLOBAL hGlobal = new(handle.Value);
+        void* ptr = PInvoke.GlobalLock(hGlobal);
+        if (ptr is null)
             return null;
 
         try
         {
-            var handle = PInvoke.GetClipboardData(CfPng);
-            if (handle.IsNull)
-                return null;
-
-            HGLOBAL hGlobal = new(handle.Value);
-            nuint size = PInvoke.GlobalSize(hGlobal);
-            if (size is 0)
-                return null;
-
-            void* ptr = PInvoke.GlobalLock(hGlobal);
-            if (ptr is null)
-                return null;
-
-            try
-            {
-                byte[] buffer = new byte[(int)size];
-                new ReadOnlySpan<byte>(ptr, (int)size).CopyTo(buffer);
-                return buffer;
-            }
-            finally
-            {
-                PInvoke.GlobalUnlock(hGlobal);
-            }
+            return new string((char*)ptr);
         }
         finally
         {
-            PInvoke.CloseClipboard();
+            PInvoke.GlobalUnlock(hGlobal);
         }
     }
 
-    /// <inheritdoc />
-    public unsafe void SetImage(byte[] imageData)
+    private static unsafe string? ReadCfHtml()
     {
-        ArgumentNullException.ThrowIfNull(imageData);
+        var handle = PInvoke.GetClipboardData(CfHtml);
+        if (handle.IsNull)
+            return null;
 
-        if (CfPng is 0)
-            return;
+        HGLOBAL hGlobal = new(handle.Value);
+        nuint size = PInvoke.GlobalSize(hGlobal);
+        if (size is 0)
+            return null;
 
-        if (!PInvoke.OpenClipboard(HWND.Null))
-            return;
+        void* ptr = PInvoke.GlobalLock(hGlobal);
+        if (ptr is null)
+            return null;
 
         try
         {
-            PInvoke.EmptyClipboard();
+            ReadOnlySpan<byte> bytes = new(ptr, (int)size);
+            int nullIndex = bytes.IndexOf((byte)0);
+            if (nullIndex >= 0)
+                bytes = bytes[..nullIndex];
 
-            var hGlobal = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, (nuint)imageData.Length);
-            if (hGlobal.IsNull)
-                return;
-
-            void* ptr = PInvoke.GlobalLock(hGlobal);
-            if (ptr is null)
-            {
-                PInvoke.GlobalFree(hGlobal);
-                return;
-            }
-
-            try
-            {
-                imageData.AsSpan().CopyTo(new Span<byte>(ptr, imageData.Length));
-            }
-            finally
-            {
-                PInvoke.GlobalUnlock(hGlobal);
-            }
-
-            var result = PInvoke.SetClipboardData(CfPng, new HANDLE(hGlobal.Value));
-            if (result.IsNull)
-                PInvoke.GlobalFree(hGlobal);
+            return ParseCfHtml(bytes);
         }
         finally
         {
-            PInvoke.CloseClipboard();
+            PInvoke.GlobalUnlock(hGlobal);
         }
+    }
+
+    private static unsafe byte[]? ReadRawFormat(uint format)
+    {
+        var handle = PInvoke.GetClipboardData(format);
+        if (handle.IsNull)
+            return null;
+
+        HGLOBAL hGlobal = new(handle.Value);
+        nuint size = PInvoke.GlobalSize(hGlobal);
+        if (size is 0)
+            return null;
+
+        void* ptr = PInvoke.GlobalLock(hGlobal);
+        if (ptr is null)
+            return null;
+
+        try
+        {
+            byte[] buffer = new byte[(int)size];
+            new ReadOnlySpan<byte>(ptr, (int)size).CopyTo(buffer);
+            return buffer;
+        }
+        finally
+        {
+            PInvoke.GlobalUnlock(hGlobal);
+        }
+    }
+
+    private static unsafe void WriteUnicodeText(string text)
+    {
+        nuint byteCount = (nuint)((text.Length + 1) * sizeof(char));
+        var hGlobal = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, byteCount);
+        if (hGlobal.IsNull)
+            return;
+
+        void* ptr = PInvoke.GlobalLock(hGlobal);
+        if (ptr is null)
+        {
+            PInvoke.GlobalFree(hGlobal);
+            return;
+        }
+
+        try
+        {
+            char* chars = (char*)ptr;
+            text.AsSpan().CopyTo(new Span<char>(chars, text.Length));
+            chars[text.Length] = '\0';
+        }
+        finally
+        {
+            PInvoke.GlobalUnlock(hGlobal);
+        }
+
+        var result = PInvoke.SetClipboardData(CfUnicodeText, new HANDLE(hGlobal.Value));
+        if (result.IsNull)
+            PInvoke.GlobalFree(hGlobal);
+    }
+
+    private static unsafe void WriteNullTerminatedBytes(uint format, ReadOnlySpan<byte> payload)
+    {
+        var hGlobal = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, (nuint)(payload.Length + 1));
+        if (hGlobal.IsNull)
+            return;
+
+        void* ptr = PInvoke.GlobalLock(hGlobal);
+        if (ptr is null)
+        {
+            PInvoke.GlobalFree(hGlobal);
+            return;
+        }
+
+        try
+        {
+            Span<byte> target = new(ptr, payload.Length + 1);
+            payload.CopyTo(target);
+            target[payload.Length] = 0;
+        }
+        finally
+        {
+            PInvoke.GlobalUnlock(hGlobal);
+        }
+
+        var result = PInvoke.SetClipboardData(format, new HANDLE(hGlobal.Value));
+        if (result.IsNull)
+            PInvoke.GlobalFree(hGlobal);
+    }
+
+    private static unsafe void WriteRawBytes(uint format, ReadOnlySpan<byte> data)
+    {
+        var hGlobal = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE, (nuint)data.Length);
+        if (hGlobal.IsNull)
+            return;
+
+        void* ptr = PInvoke.GlobalLock(hGlobal);
+        if (ptr is null)
+        {
+            PInvoke.GlobalFree(hGlobal);
+            return;
+        }
+
+        try
+        {
+            data.CopyTo(new Span<byte>(ptr, data.Length));
+        }
+        finally
+        {
+            PInvoke.GlobalUnlock(hGlobal);
+        }
+
+        var result = PInvoke.SetClipboardData(format, new HANDLE(hGlobal.Value));
+        if (result.IsNull)
+            PInvoke.GlobalFree(hGlobal);
     }
 
     /// <summary>
@@ -369,21 +369,5 @@ internal sealed class Win32Clipboard : IClipboard
             $"Version:0.9\r\nStartHTML:{startHtml:D10}\r\nEndHTML:{endHtml:D10}\r\nStartFragment:{startFragment:D10}\r\nEndFragment:{endFragment:D10}\r\n");
 
         return Encoding.UTF8.GetBytes($"{header}{prefix}{html}{suffix}");
-    }
-
-    /// <inheritdoc />
-    public void Clear()
-    {
-        if (!PInvoke.OpenClipboard(HWND.Null))
-            return;
-
-        try
-        {
-            PInvoke.EmptyClipboard();
-        }
-        finally
-        {
-            PInvoke.CloseClipboard();
-        }
     }
 }
