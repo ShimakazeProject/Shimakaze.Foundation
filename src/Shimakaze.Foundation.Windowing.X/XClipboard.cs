@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
@@ -22,6 +23,7 @@ internal sealed unsafe class XClipboard : IClipboard, IDisposable
     private readonly nuint _targetsAtom;
     private readonly nuint _propertyAtom;
     private nuint _helperWindow;
+    private readonly Dictionary<string, byte[]> _payloads = new(StringComparer.OrdinalIgnoreCase);
     private string? _text;
     private string? _html;
     private byte[]? _imageData;
@@ -152,12 +154,82 @@ internal sealed unsafe class XClipboard : IClipboard, IDisposable
     }
 
     /// <inheritdoc />
+    public IEnumerable<ClipboardPayload> Get()
+    {
+        nint display = _application.Display;
+        if (display is 0 || _helperWindow is 0)
+            return [];
+
+        nuint owner = X11.XGetSelectionOwner(display, _clipboardAtom);
+        if (owner is 0)
+            return [];
+
+        if (owner == _helperWindow)
+        {
+            List<ClipboardPayload> owned = new(_payloads.Count);
+            foreach (var (mediaType, data) in _payloads)
+                owned.Add(new ClipboardPayload(mediaType, data));
+            return owned;
+        }
+
+        List<ClipboardPayload> results = [];
+        byte[]? textBytes = RequestSelectionBytes(display, _utf8StringAtom);
+        if (textBytes is not null)
+            results.Add(new ClipboardPayload("text/plain", textBytes));
+
+        byte[]? htmlBytes = RequestSelectionBytes(display, _htmlAtom);
+        if (htmlBytes is not null)
+            results.Add(new ClipboardPayload("text/html", htmlBytes));
+
+        byte[]? pngBytes = RequestSelectionBytes(display, _pngAtom);
+        if (pngBytes is not null)
+            results.Add(new ClipboardPayload("image/png", pngBytes));
+
+        return results;
+    }
+
+    /// <inheritdoc />
+    public void Set(params ReadOnlySpan<ClipboardPayload> payloads)
+    {
+        nint display = _application.Display;
+        if (display is 0 || _helperWindow is 0)
+            return;
+
+        _payloads.Clear();
+        _text = null;
+        _html = null;
+        _imageData = null;
+
+        foreach (ClipboardPayload payload in payloads)
+        {
+            if (string.IsNullOrEmpty(payload.MediaType))
+                continue;
+
+            byte[] data = payload.Data.ToArray();
+            _payloads[payload.MediaType] = data;
+
+            if (payload.MediaType.StartsWith("text/plain", StringComparison.OrdinalIgnoreCase))
+                _text = Encoding.UTF8.GetString(data);
+            else if (string.Equals(payload.MediaType, "text/html", StringComparison.OrdinalIgnoreCase))
+                _html = Encoding.UTF8.GetString(data);
+            else if (string.Equals(payload.MediaType, "image/png", StringComparison.OrdinalIgnoreCase))
+                _imageData = data;
+        }
+
+        if (_payloads.Count is 0)
+            Clear();
+        else
+            UpdateSelectionOwner(display);
+    }
+
+    /// <inheritdoc />
     public void Clear()
     {
         nint display = _application.Display;
         if (display is 0)
             return;
 
+        _payloads.Clear();
         _text = null;
         _html = null;
         _imageData = null;

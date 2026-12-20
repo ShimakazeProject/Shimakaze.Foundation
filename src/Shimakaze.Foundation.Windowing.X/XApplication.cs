@@ -290,22 +290,42 @@ public sealed class XApplication : Application
         return result;
     }
 
-    private static nuint MapKeyToKeySym(Key key)
+    private static nuint MapKeyToKeySym(Key key) => key switch
     {
-        if (key is >= Key.A and <= Key.Z)
-            return (nuint)('a' + (key - Key.A));
-        if (key is >= Key.F1 and <= Key.F12)
-            return (nuint)(0xFFBE + (key - Key.F1));
-        if (key is Key.Escape)
-            return 0xFF1B;
-        if (key is Key.Enter)
-            return 0xFF0D;
-        if (key is Key.Tab)
-            return 0xFF09;
-        if (key is Key.Space)
-            return 0x0020;
-        if (key is Key.Backspace)
-            return 0xFF08;
-        return 0;
-    }
+        >= Key.A and <= Key.Z => (nuint)('a' + (key - Key.A)),
+        >= Key.D1 and <= Key.D9 => (nuint)('1' + (key - Key.D1)),
+        Key.D0 => (nuint)'0',
+        >= Key.F1 and <= Key.F12 => (nuint)(0xFFBE + (key - Key.F1)),
+        >= Key.F13 and <= Key.F24 => (nuint)(0xFFCA + (key - Key.F13)),
+        Key.Escape => 0xFF1B,
+        Key.Enter => 0xFF0D,
+        Key.Tab => 0xFF09,
+        Key.Space => 0x0020,
+        Key.Backspace => 0xFF08,
+        Key.Left => 0xFF51,
+        Key.Up => 0xFF52,
+        Key.Right => 0xFF53,
+        Key.Down => 0xFF54,
+        Key.Home => 0xFF50,
+        Key.End => 0xFF57,
+        Key.PageUp => 0xFF55,
+        Key.PageDown => 0xFF56,
+        Key.Insert => 0xFF63,
+        Key.Delete => 0xFFFF,
+        Key.Minus => 0x002D,
+        Key.Equal => 0x003D,
+        Key.LeftBracket => 0x005B,
+        Key.RightBracket => 0x005D,
+        Key.Backslash => 0x005C,
+        Key.Semicolon => 0x003B,
+        Key.Apostrophe => 0x0027,
+        Key.Grave => 0x0060,
+        Key.Comma => 0x002C,
+        Key.Period => 0x002E,
+        Key.Slash => 0x002F,
+        Key.PrintScreen => 0xFF61,
+        Key.ScrollLock => 0xFF14,
+        Key.Pause => 0xFF13,
+        _ => 0,
+    };
 }

@@ -19,6 +19,7 @@ public sealed class XdgPortalTheme : IDisposable
     private const string AppearanceNamespace = "org.freedesktop.appearance";
     private const string ColorSchemeKey = "color-scheme";
 
+    private const string SettingChangedMatchRule = $"type='signal',interface='{SettingsInterface}',member='SettingChanged'";
     private readonly Action<SystemTheme> _onThemeChanged;
     private SystemTheme _lastTheme;
     private bool _disposed;
@@ -33,7 +34,7 @@ public sealed class XdgPortalTheme : IDisposable
         _lastTheme = GetCurrentTheme();
         if (XdgDBusLoop.Instance.IsConnected)
         {
-            XdgDBusLoop.Instance.AddMatch($"type='signal',interface='{SettingsInterface}',member='SettingChanged'");
+            XdgDBusLoop.Instance.AddMatch(SettingChangedMatchRule);
             XdgDBusLoop.Instance.MessageReceived += OnMessageReceived;
         }
     }
@@ -87,6 +88,8 @@ public sealed class XdgPortalTheme : IDisposable
 
         _disposed = true;
         XdgDBusLoop.Instance.MessageReceived -= OnMessageReceived;
+        if (XdgDBusLoop.Instance.IsConnected)
+            XdgDBusLoop.Instance.RemoveMatch(SettingChangedMatchRule);
     }
 
     private void OnMessageReceived(object? sender, nint msg)

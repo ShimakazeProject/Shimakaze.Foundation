@@ -107,6 +107,9 @@ internal static partial class LibDBus
     public static partial int dbus_pending_call_get_completed(nint pendingCall);
 
     [LibraryImport(LibDBusName)]
+    public static partial void dbus_pending_call_block(nint pendingCall);
+
+    [LibraryImport(LibDBusName)]
     public static partial nint dbus_pending_call_steal_reply(nint pendingCall);
 
     [LibraryImport(LibDBusName)]

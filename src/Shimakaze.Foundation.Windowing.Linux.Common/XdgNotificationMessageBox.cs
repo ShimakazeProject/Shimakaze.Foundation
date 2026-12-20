@@ -61,8 +61,10 @@ public sealed partial class XdgNotificationMessageBox : IMessageBox
             }
         }
 
-        XdgDBusLoop.Instance.AddMatch($"type='signal',interface='{NotifyInterface}',member='ActionInvoked'");
-        XdgDBusLoop.Instance.AddMatch($"type='signal',interface='{NotifyInterface}',member='NotificationClosed'");
+        string actionInvokedRule = $"type='signal',interface='{NotifyInterface}',member='ActionInvoked'";
+        string closedRule = $"type='signal',interface='{NotifyInterface}',member='NotificationClosed'";
+        XdgDBusLoop.Instance.AddMatch(actionInvokedRule);
+        XdgDBusLoop.Instance.AddMatch(closedRule);
         XdgDBusLoop.Instance.MessageReceived += OnMessage;
         try
         {
@@ -83,6 +85,11 @@ public sealed partial class XdgNotificationMessageBox : IMessageBox
         finally
         {
             XdgDBusLoop.Instance.MessageReceived -= OnMessage;
+            if (XdgDBusLoop.Instance.IsConnected)
+            {
+                XdgDBusLoop.Instance.RemoveMatch(actionInvokedRule);
+                XdgDBusLoop.Instance.RemoveMatch(closedRule);
+            }
             LibDBus.dbus_message_unref(msg);
         }
     }
