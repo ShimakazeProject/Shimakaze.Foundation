@@ -440,6 +440,9 @@ public sealed partial class CocoaWindow : Window
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// 在 macOS 上，此方法修改的是全局应用程序 Dock 图标（<c>NSApplication.sharedApplication.applicationIconImage</c>），而非单个窗口的图标。
+    /// </remarks>
     public override void SetIcon(ReadOnlySpan<byte> rgbaData, int width, int height)
     {
         EnsureNotDestroyed();
