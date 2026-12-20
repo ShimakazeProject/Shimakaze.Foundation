@@ -199,7 +199,7 @@ public sealed unsafe partial class WaylandApplication : Application
     protected override void RunCore()
     {
         var budget = TimeSpan.FromMilliseconds(8);
-        WaylandClient.PollFd* pollFds = stackalloc WaylandClient.PollFd[2];
+        var pollFds = stackalloc WaylandClient.PollFd[2];
         while (!_cancellationTokenSource.IsCancellationRequested)
         {
             bool worked = ProcessDispatcherQueue(budget);

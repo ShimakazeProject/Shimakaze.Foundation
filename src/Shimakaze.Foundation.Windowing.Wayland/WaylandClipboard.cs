@@ -207,7 +207,7 @@ internal sealed unsafe partial class WaylandClipboard : IClipboard, IDisposable
 
         _pendingData.Clear();
         List<string> offeredMimes = [];
-        foreach (ClipboardPayload payload in payloads)
+        foreach (var payload in payloads)
         {
             if (string.IsNullOrEmpty(payload.MediaType))
                 continue;

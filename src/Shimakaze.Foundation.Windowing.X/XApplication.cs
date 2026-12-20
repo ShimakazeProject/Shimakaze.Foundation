@@ -107,7 +107,7 @@ public sealed class XApplication : Application
         var budget = TimeSpan.FromMilliseconds(8);
         unsafe
         {
-            X11.PollFd* pollFds = stackalloc X11.PollFd[2];
+            var pollFds = stackalloc X11.PollFd[2];
             while (!_cancellationTokenSource.IsCancellationRequested)
             {
                 bool worked = ProcessDispatcherQueue(budget);

@@ -70,7 +70,7 @@ internal sealed unsafe class Win32TsfTextStore(
             return ENoInterface;
 
         ITextStoreACPSink* sink = null;
-        Guid iid = ITextStoreACPSink.IID_Guid;
+        var iid = ITextStoreACPSink.IID_Guid;
         var hr = punk->QueryInterface(&iid, (void**)&sink);
         if (hr.Failed || sink is null)
             return hr.Failed ? hr : ENoInterface;

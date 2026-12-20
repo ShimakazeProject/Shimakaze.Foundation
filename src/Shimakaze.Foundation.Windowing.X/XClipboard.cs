@@ -200,7 +200,7 @@ internal sealed unsafe class XClipboard : IClipboard, IDisposable
         _html = null;
         _imageData = null;
 
-        foreach (ClipboardPayload payload in payloads)
+        foreach (var payload in payloads)
         {
             if (string.IsNullOrEmpty(payload.MediaType))
                 continue;
