@@ -23,6 +23,7 @@ internal sealed unsafe class Win32TsfTextStore(
     Action<string> onTextCommitted)
     : ITextStoreACP, ITfContextOwnerCompositionSink
 {
+    // TODO(NativeAOT): 当前 TSF COM 互操作基于 CsWin32 传统接口，后续可迁移至 ComWrappers。
     private const uint TsLfSync = 0x00000001u;
     private const int EFail = unchecked((int)0x80004005);
     private const int ENoInterface = unchecked((int)0x80004002);
@@ -218,7 +219,10 @@ internal sealed unsafe class Win32TsfTextStore(
 
     /// <inheritdoc />
     public void QueryInsertEmbedded(Guid* pguidService, FORMATETC* pFormatEtc, BOOL* pfInsertable)
-        => throw new NotImplementedException();
+    {
+        if (pfInsertable is not null)
+            *pfInsertable = false;
+    }
 
     /// <inheritdoc />
     public void InsertEmbedded(uint dwFlags, int acpStart, int acpEnd, IDataObject pDataObject, TS_TEXTCHANGE* pChange)
@@ -303,7 +307,10 @@ internal sealed unsafe class Win32TsfTextStore(
 
     /// <inheritdoc />
     public void GetACPFromPoint(uint vcView, Point* ptScreen, uint dwFlags, out int pacp)
-        => throw new NotImplementedException();
+    {
+        pacp = _selectionEnd;
+        Marshal.ThrowExceptionForHR(unchecked((int)0x80040202)); // TS_E_NOLAYOUT
+    }
 
     /// <inheritdoc />
     public void GetTextExt(uint vcView, int acpStart, int acpEnd, RECT* prc, BOOL* pfClipped)
@@ -311,13 +318,15 @@ internal sealed unsafe class Win32TsfTextStore(
         if (prc is null || pfClipped is null)
             return;
 
-        Point pt = new((int)Math.Round(_imePosition.X), (int)Math.Round(_imePosition.Y));
+        uint dpi = hwnd.IsNull ? 96u : PInvoke.GetDpiForWindow(hwnd);
+        float scale = dpi is 0 ? 1.0f : dpi / 96.0f;
+        Point pt = new((int)Math.Round(_imePosition.X * scale), (int)Math.Round(_imePosition.Y * scale));
         PInvoke.ClientToScreen(hwnd, ref pt);
 
         prc->left = pt.X;
         prc->top = pt.Y;
         prc->right = pt.X + 1;
-        prc->bottom = pt.Y + 20;
+        prc->bottom = pt.Y + (int)Math.Round(20 * scale);
         *pfClipped = false;
     }
 

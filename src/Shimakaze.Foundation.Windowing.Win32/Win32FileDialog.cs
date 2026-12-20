@@ -23,12 +23,43 @@ internal sealed partial class Win32FileDialog : IFileDialog
 {
     private const int FileBufferSize = 32768;
     private const int MaxPathLength = 260;
+    private const uint BffmInitialized = 1u;
+    private const uint BffmSetSelectionW = 0x0400u + 103u; // WM_USER + 103
+
+    private static Task<T> RunOnStaThreadAsync<T>(Func<T> action, CancellationToken cancellationToken)
+    {
+        TaskCompletionSource<T> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            tcs.SetCanceled(cancellationToken);
+            return tcs.Task;
+        }
+
+        Thread thread = new(() =>
+        {
+            try
+            {
+                tcs.SetResult(action());
+            }
+            catch (Exception ex)
+            {
+                tcs.SetException(ex);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "Shimakaze.Win32FileDialog.STA"
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return tcs.Task;
+    }
 
     /// <inheritdoc />
     public Task<IReadOnlyList<string>> OpenFileAsync(Window? owner, OpenFileDialogOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return Task.Run<IReadOnlyList<string>>(() => OpenFileCore(owner, options), cancellationToken);
+        return RunOnStaThreadAsync<IReadOnlyList<string>>(() => OpenFileCore(owner, options), cancellationToken);
     }
 
     private static unsafe List<string> OpenFileCore(Window? owner, OpenFileDialogOptions options)
@@ -55,12 +86,12 @@ internal sealed partial class Win32FileDialog : IFileDialog
     public Task<string?> SaveFileAsync(Window? owner, SaveFileDialogOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return Task.Run(() => SaveFileCore(owner, options), cancellationToken);
+        return RunOnStaThreadAsync(() => SaveFileCore(owner, options), cancellationToken);
     }
 
     private static unsafe string? SaveFileCore(Window? owner, SaveFileDialogOptions options)
     {
-        char[] buffer = new char[MaxPathLength];
+        char[] buffer = new char[FileBufferSize];
         if (!string.IsNullOrEmpty(options.DefaultFileName))
         {
             int copyLength = Math.Min(options.DefaultFileName.Length, buffer.Length - 1);
@@ -86,24 +117,27 @@ internal sealed partial class Win32FileDialog : IFileDialog
     public Task<string?> PickFolderAsync(Window? owner, FolderPickerOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return Task.Run(() => PickFolderCore(owner, options), cancellationToken);
+        return RunOnStaThreadAsync(() => PickFolderCore(owner, options), cancellationToken);
     }
 
     private static unsafe string? PickFolderCore(Window? owner, FolderPickerOptions options)
     {
         char[] displayName = new char[MaxPathLength];
-        char[] pathBuffer = new char[MaxPathLength];
+        char[] pathBuffer = new char[FileBufferSize];
 
         fixed (char* pDisplayName = displayName)
         fixed (char* pTitle = options.Title)
         fixed (char* pPathBuffer = pathBuffer)
+        fixed (char* pInitialDir = options.InitialDirectory)
         {
             BROWSEINFOW bi = new()
             {
                 hwndOwner = GetOwnerHwnd(owner),
                 pszDisplayName = new PWSTR(pDisplayName),
                 lpszTitle = pTitle,
-                ulFlags = 0x00000040u | 0x00000001u // BIF_NEWDIALOGSTYLE | BIF_RETURNONLYFSDIRS
+                ulFlags = 0x00000040u | 0x00000001u, // BIF_NEWDIALOGSTYLE | BIF_RETURNONLYFSDIRS
+                lpfn = pInitialDir is not null ? &BrowseCallbackProc : null,
+                lParam = new LPARAM((nint)pInitialDir)
             };
 
             var pidl = PInvoke.SHBrowseForFolder(in bi);
@@ -122,6 +156,15 @@ internal sealed partial class Win32FileDialog : IFileDialog
                 PInvoke.CoTaskMemFree(pidl);
             }
         }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static int BrowseCallbackProc(HWND hwnd, uint uMsg, LPARAM lParam, LPARAM lpData)
+    {
+        if (uMsg is BffmInitialized && lpData.Value is not 0)
+            PInvoke.SendMessage(hwnd, BffmSetSelectionW, new WPARAM(1), lpData);
+
+        return 0;
     }
 
     /// <summary>
