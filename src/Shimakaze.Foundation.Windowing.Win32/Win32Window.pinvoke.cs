@@ -24,7 +24,7 @@ public sealed unsafe partial class Win32Window
         if (s_windowClassAtom is not 0)
             return;
 
-        lock (ClassLock)
+        using (ClassLock.EnterScope())
         {
             if (s_windowClassAtom is not 0)
                 return;
@@ -32,7 +32,7 @@ public sealed unsafe partial class Win32Window
             var hInstance = PInvoke.GetModuleHandle((PCWSTR)null);
             fixed (char* pClassName = WindowClassName)
             {
-                var wc = new WNDCLASSEXW
+                WNDCLASSEXW wc = new()
                 {
                     cbSize = (uint)Unsafe.SizeOf<WNDCLASSEXW>(),
                     style = WNDCLASS_STYLES.CS_HREDRAW | WNDCLASS_STYLES.CS_VREDRAW,

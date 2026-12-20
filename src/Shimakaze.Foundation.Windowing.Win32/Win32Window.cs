@@ -331,12 +331,25 @@ public sealed unsafe partial class Win32Window : Window
     }
 
     /// <inheritdoc />
+    public override float ScaleFactor
+    {
+        get
+        {
+            if (_hwnd.IsNull)
+                return 1.0f;
+
+            uint dpi = PInvoke.GetDpiForWindow(_hwnd);
+            return dpi is 0 ? 1.0f : dpi / 96.0f;
+        }
+    }
+
+    /// <inheritdoc />
     public override LogicalSize Size
     {
         get
         {
             EnsureNotDestroyed();
-            PInvoke.GetWindowRect(_hwnd, out var rect);
+            PInvoke.GetClientRect(_hwnd, out var rect);
             double invScale = 1.0 / ScaleFactor;
             return new((rect.right - rect.left) * invScale, (rect.bottom - rect.top) * invScale);
         }
@@ -344,13 +357,26 @@ public sealed unsafe partial class Win32Window : Window
         {
             EnsureNotDestroyed();
             float scale = ScaleFactor;
+            RECT rect = new()
+            {
+                right = (int)Math.Round(value.Width * scale),
+                bottom = (int)Math.Round(value.Height * scale),
+            };
+            var style = (WINDOW_STYLE)PInvoke.GetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE);
+            var exStyle = (WINDOW_EX_STYLE)PInvoke.GetWindowLong(_hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+            uint dpi = PInvoke.GetDpiForWindow(_hwnd);
+            if (dpi is not 0 && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393))
+                PInvoke.AdjustWindowRectExForDpi(ref rect, style, false, exStyle, dpi);
+            else
+                PInvoke.AdjustWindowRectEx(ref rect, style, false, exStyle);
+
             PInvoke.SetWindowPos(
                 _hwnd,
                 HWND.Null,
                 0,
                 0,
-                (int)Math.Round(value.Width * scale),
-                (int)Math.Round(value.Height * scale),
+                rect.right - rect.left,
+                rect.bottom - rect.top,
                 SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
         }
     }
@@ -361,7 +387,7 @@ public sealed unsafe partial class Win32Window : Window
         get
         {
             EnsureNotDestroyed();
-            PInvoke.GetWindowRect(_hwnd, out var rect);
+            PInvoke.GetClientRect(_hwnd, out var rect);
             return new(rect.right - rect.left, rect.bottom - rect.top);
         }
     }
@@ -757,6 +783,18 @@ public sealed unsafe partial class Win32Window : Window
 
             case PInvoke.WM_DPICHANGED:
                 uint newDpi = (uint)(wParam.Value & 0xFFFF);
+                if (lParam.Value is not 0)
+                {
+                    var suggested = (RECT*)lParam.Value;
+                    PInvoke.SetWindowPos(
+                        _hwnd,
+                        HWND.Null,
+                        suggested->left,
+                        suggested->top,
+                        suggested->right - suggested->left,
+                        suggested->bottom - suggested->top,
+                        SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+                }
                 OnDpiChanged(new(newDpi / 96.0f, ClientPixelSize));
                 return default;
 
@@ -922,18 +960,54 @@ public sealed unsafe partial class Win32Window : Window
                     OnMouseMove(new(pos, modifiers, mouse.lLastX, mouse.lLastY));
 
                 ushort btnFlags = mouse.Anonymous.Anonymous.usButtonFlags;
-                if ((btnFlags & 0x0001) is not 0) OnMouseDown(new(MouseButton.Left, pos, modifiers));
-                if ((btnFlags & 0x0002) is not 0) OnMouseUp(new(MouseButton.Left, pos, modifiers));
-                if ((btnFlags & 0x0004) is not 0) OnMouseDown(new(MouseButton.Right, pos, modifiers));
-                if ((btnFlags & 0x0008) is not 0) OnMouseUp(new(MouseButton.Right, pos, modifiers));
-                if ((btnFlags & 0x0010) is not 0) OnMouseDown(new(MouseButton.Middle, pos, modifiers));
-                if ((btnFlags & 0x0020) is not 0) OnMouseUp(new(MouseButton.Middle, pos, modifiers));
-                if ((btnFlags & 0x0040) is not 0) OnMouseDown(new(MouseButton.XButton1, pos, modifiers));
-                if ((btnFlags & 0x0080) is not 0) OnMouseUp(new(MouseButton.XButton1, pos, modifiers));
-                if ((btnFlags & 0x0100) is not 0) OnMouseDown(new(MouseButton.XButton2, pos, modifiers));
-                if ((btnFlags & 0x0200) is not 0) OnMouseUp(new(MouseButton.XButton2, pos, modifiers));
-                if ((btnFlags & 0x0400) is not 0) OnMouseWheel(new(pos, 0, (short)mouse.Anonymous.Anonymous.usButtonData / 120f, modifiers));
-                if ((btnFlags & 0x0800) is not 0) OnMouseWheel(new(pos, (short)mouse.Anonymous.Anonymous.usButtonData / 120f, 0, modifiers));
+                if ((btnFlags & 0x0001) is not 0)
+                {
+                    OnMouseDown(new(MouseButton.Left, pos, modifiers));
+                }
+                if ((btnFlags & 0x0002) is not 0)
+                {
+                    OnMouseUp(new(MouseButton.Left, pos, modifiers));
+                }
+                if ((btnFlags & 0x0004) is not 0)
+                {
+                    OnMouseDown(new(MouseButton.Right, pos, modifiers));
+                }
+                if ((btnFlags & 0x0008) is not 0)
+                {
+                    OnMouseUp(new(MouseButton.Right, pos, modifiers));
+                }
+                if ((btnFlags & 0x0010) is not 0)
+                {
+                    OnMouseDown(new(MouseButton.Middle, pos, modifiers));
+                }
+                if ((btnFlags & 0x0020) is not 0)
+                {
+                    OnMouseUp(new(MouseButton.Middle, pos, modifiers));
+                }
+                if ((btnFlags & 0x0040) is not 0)
+                {
+                    OnMouseDown(new(MouseButton.XButton1, pos, modifiers));
+                }
+                if ((btnFlags & 0x0080) is not 0)
+                {
+                    OnMouseUp(new(MouseButton.XButton1, pos, modifiers));
+                }
+                if ((btnFlags & 0x0100) is not 0)
+                {
+                    OnMouseDown(new(MouseButton.XButton2, pos, modifiers));
+                }
+                if ((btnFlags & 0x0200) is not 0)
+                {
+                    OnMouseUp(new(MouseButton.XButton2, pos, modifiers));
+                }
+                if ((btnFlags & 0x0400) is not 0)
+                {
+                    OnMouseWheel(new(pos, 0, (short)mouse.Anonymous.Anonymous.usButtonData / 120f, modifiers));
+                }
+                if ((btnFlags & 0x0800) is not 0)
+                {
+                    OnMouseWheel(new(pos, (short)mouse.Anonymous.Anonymous.usButtonData / 120f, 0, modifiers));
+                }
             }
             else if (raw->header.dwType is 1) // RIM_TYPEKEYBOARD
             {
