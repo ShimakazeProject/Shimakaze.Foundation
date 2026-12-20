@@ -358,12 +358,6 @@ public sealed class XdgDBusLoop : IDisposable
         }
     }
 
-    /// <summary>
-    /// 释放已请求的总线名称。
-    /// </summary>
-    /// <param name="name">要释放的总线服务名。</param>
-    public void ReleaseName(string name) => CallBusMethod("ReleaseName", name);
-
     private static unsafe void AppendStringBasic(in DBusMessageIter iter, string value)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(value + "\0");

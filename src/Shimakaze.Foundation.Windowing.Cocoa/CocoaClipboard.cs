@@ -22,22 +22,25 @@ internal sealed class CocoaClipboard : IClipboard
     /// <inheritdoc />
     public IEnumerable<ClipboardPayload> Get()
     {
+        List<ClipboardPayload> result = [];
         using AutoReleasePool pool = new();
         nint pasteboard = AppKit.Call("NSPasteboard", "generalPasteboard");
         if (pasteboard is 0)
-            yield break;
+            return result;
 
         string? text = GetStringForType(pasteboard, PasteboardTypeString);
         if (text is not null)
-            yield return new(MediaTypes.TextPlain, Encoding.UTF8.GetBytes(text));
+            result.Add(new(MediaTypes.TextPlain, Encoding.UTF8.GetBytes(text)));
 
         string? html = GetStringForType(pasteboard, PasteboardTypeHtml);
         if (html is not null)
-            yield return new(MediaTypes.TextHtml, Encoding.UTF8.GetBytes(html));
+            result.Add(new(MediaTypes.TextHtml, Encoding.UTF8.GetBytes(html)));
 
         byte[]? image = GetImageBytes(pasteboard);
         if (image is { Length: > 0 })
-            yield return new(MediaTypes.ImagePng, image);
+            result.Add(new(MediaTypes.ImagePng, image));
+
+        return result;
     }
 
     /// <inheritdoc />
