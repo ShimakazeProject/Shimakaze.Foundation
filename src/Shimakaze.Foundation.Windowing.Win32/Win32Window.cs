@@ -27,6 +27,7 @@ namespace Shimakaze.Foundation.Windowing.Win32;
 [SupportedOSPlatform("windows5.1.2600")]
 public sealed unsafe partial class Win32Window : Window
 {
+    private readonly Win32Application _app;
     private HWND _hwnd;
     private WindowState _lastState = WindowState.Normal;
     private InputMode _inputMode = InputMode.Standard;
@@ -72,9 +73,13 @@ public sealed unsafe partial class Win32Window : Window
     /// <param name="height">窗口初始高度（以像素为单位）。</param>
     public Win32Window(string title = "Shimakaze Window", int width = PInvoke.CW_USEDEFAULT, int height = PInvoke.CW_USEDEFAULT)
     {
+        if (Application.Current is not Win32Application app)
+            throw new InvalidOperationException("当前应用程序不是 Win32Application 实例。");
+
+        _app = app;
         EnsureWindowClassRegistered();
 
-        var hInstance = PInvoke.GetModuleHandle((PCWSTR)null);
+        var hInstance = _app.Instance;
 
         fixed (char* pClassName = WindowClassName)
         fixed (char* pTitle = title)
@@ -109,7 +114,7 @@ public sealed unsafe partial class Win32Window : Window
     }
 
     /// <inheritdoc />
-    public override nint Handle => (nint)_hwnd.Value;
+    public override IWindowNativeHandle NativeHandle => new Win32NativeHandle((nint)_hwnd.Value, (nint)_app.Instance.Value);
 
     /// <inheritdoc />
     public override bool IsBorderless

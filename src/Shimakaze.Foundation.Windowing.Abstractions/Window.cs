@@ -11,9 +11,9 @@ namespace Shimakaze.Foundation.Windowing;
 public abstract class Window : IDisposable
 {
     /// <summary>
-    /// 获取底层平台相关的原生窗口句柄（如 Win32 <c>HWND</c>、macOS <c>NSWindow</c>、X11 <c>Window</c>、Wayland <c>wl_surface</c>）。
+    /// 获取底层平台相关的原生窗口句柄。
     /// </summary>
-    public abstract nint Handle { get; }
+    public abstract IWindowNativeHandle NativeHandle { get; }
 
     /// <summary>
     /// 获取或设置窗口标题。

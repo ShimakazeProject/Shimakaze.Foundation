@@ -29,8 +29,8 @@ internal sealed class Win32MessageBox : IMessageBox
 
         return Task.Run(() =>
         {
-            var hwndOwner = owner is Win32Window win32Window
-                ? new HWND(win32Window.Handle)
+            var hwndOwner = owner is Win32Window { NativeHandle: Win32NativeHandle nativeHandle }
+                ? new HWND(nativeHandle.Hwnd)
                 : HWND.Null;
 
             var style = MapButtons(buttons) | MapIcon(icon);

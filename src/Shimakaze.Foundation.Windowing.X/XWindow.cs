@@ -17,6 +17,7 @@ namespace Shimakaze.Foundation.Windowing.X;
 public sealed unsafe class XWindow : Window
 {
     private readonly XApplication _app;
+    private readonly int _screen;
     private readonly nuint _wmDeleteWindow;
     private readonly nuint _wmStateAtom;
     private readonly nuint _wmStateHidden;
@@ -65,6 +66,7 @@ public sealed unsafe class XWindow : Window
 
         _app = app;
         int screen = X11.XDefaultScreen(_app.Display);
+        _screen = screen;
         nuint root = X11.XRootWindow(_app.Display, screen);
         nuint black = X11.XBlackPixel(_app.Display, screen);
         nuint white = X11.XWhitePixel(_app.Display, screen);
@@ -154,7 +156,7 @@ public sealed unsafe class XWindow : Window
     }
 
     /// <inheritdoc />
-    public override nint Handle => (nint)_window;
+    public override IWindowNativeHandle NativeHandle => new X11NativeHandle(_app.Display, (nint)_window, _screen);
 
     /// <inheritdoc />
     public override bool IsBorderless

@@ -107,7 +107,7 @@ public sealed partial class CocoaWindow : Window
     }
 
     /// <inheritdoc />
-    public override nint Handle => _handle;
+    public override IWindowNativeHandle NativeHandle => new CocoaNativeHandle(_handle, _view);
 
     /// <inheritdoc />
     public override WindowCapabilities Capabilities =>

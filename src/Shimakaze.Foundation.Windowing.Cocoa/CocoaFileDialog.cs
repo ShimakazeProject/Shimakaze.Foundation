@@ -234,8 +234,8 @@ internal sealed unsafe class CocoaFileDialog : IFileDialog
                 }, CancellationToken.None));
         }
 
-        nint ownerWindow = owner is CocoaWindow { Handle: not 0, IsVisible: true } cw
-            ? cw.Handle
+        nint ownerWindow = owner is CocoaWindow { IsVisible: true, NativeHandle: CocoaNativeHandle { NsWindow: not 0 } nativeHandle }
+            ? nativeHandle.NsWindow
             : 0;
 
         if (ownerWindow is not 0)

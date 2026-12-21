@@ -177,8 +177,8 @@ internal sealed partial class Win32FileDialog : IFileDialog
     /// 原生窗口句柄；若未指定则返回 <see cref="HWND.Null"/>。
     /// </returns>
     private static unsafe HWND GetOwnerHwnd(Window? owner)
-        => owner is Win32Window win32Window
-            ? new HWND((void*)win32Window.Handle)
+        => owner is Win32Window { NativeHandle: Win32NativeHandle nativeHandle }
+            ? new HWND((void*)nativeHandle.Hwnd)
             : HWND.Null;
 
     /// <summary>

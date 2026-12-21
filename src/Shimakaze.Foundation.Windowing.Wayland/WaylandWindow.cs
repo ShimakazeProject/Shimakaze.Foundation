@@ -144,7 +144,7 @@ public sealed unsafe partial class WaylandWindow : Window
     }
 
     /// <inheritdoc />
-    public override nint Handle => _surface;
+    public override IWindowNativeHandle NativeHandle => new WaylandNativeHandle(_app.Display, _surface);
 
     /// <inheritdoc />
     public override string Title

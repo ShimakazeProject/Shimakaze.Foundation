@@ -33,6 +33,11 @@ public sealed partial class Win32Application : Application
     private readonly HWND _hiddenWindow;
     private SystemTheme _lastTheme = ReadSystemTheme();
 
+    /// <summary>
+    /// 获取当前进程的模块实例句柄（<c>HINSTANCE</c>）。
+    /// </summary>
+    internal HINSTANCE Instance { get; }
+
     /// <inheritdoc />
     public override ApplicationCapabilities Capabilities =>
         ApplicationCapabilities.Clipboard
@@ -90,6 +95,9 @@ public sealed partial class Win32Application : Application
             PInvoke.SetProcessDpiAwareness(PROCESS_DPI_AWARENESS.PROCESS_PER_MONITOR_DPI_AWARE);
         else if (OperatingSystem.IsWindowsVersionAtLeast(6, 0, 6000))
             PInvoke.SetProcessDPIAware();
+
+        var hInstance = PInvoke.GetModuleHandle((PCWSTR)null);
+        Instance = Unsafe.BitCast<HMODULE, HINSTANCE>(hInstance);
 
         _hiddenWindow = CreateHiddenWindow();
     }

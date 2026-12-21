@@ -91,8 +91,8 @@ internal sealed unsafe class CocoaMessageBox : IMessageBox
         ObjC.Call(alert, "setAlertStyle:", MapAlertStyle(icon));
         AddButtons(alert, buttons);
 
-        nint ownerWindow = owner is CocoaWindow { Handle: not 0, IsVisible: true } cw
-            ? cw.Handle
+        nint ownerWindow = owner is CocoaWindow { IsVisible: true, NativeHandle: CocoaNativeHandle { NsWindow: not 0 } nativeHandle }
+            ? nativeHandle.NsWindow
             : 0;
         nint blockIsa = ObjC.ConcreteStackBlockIsa;
 
