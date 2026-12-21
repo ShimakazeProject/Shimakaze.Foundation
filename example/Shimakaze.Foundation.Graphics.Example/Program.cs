@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
@@ -66,41 +67,23 @@ using var surface = window.CreateDawnSurface(new()
     PresentMode = GraphicsPresentMode.Fifo,
 });
 
-Lock stateLock = new();
-float pointerX = 480f;
-float pointerY = 320f;
-bool pointerInside = false;
+long pointerPacked = PackPoint(480f, 320f);
+int pointerInside = 0;
 float scaleFactor = window.ScaleFactor;
-bool fpsCapEnabled = true;
-bool resetFpsRequested = false;
-List<(float X, float Y, double StartTime)> ripples = [];
+int fpsCapEnabled = 1;
+int resetFpsRequested = 0;
+ConcurrentQueue<(float X, float Y, double StartTime)> ripples = new();
 
 var stopwatch = Stopwatch.StartNew();
 
-window.DpiChanged += (_, e) =>
-{
-    using (stateLock.EnterScope())
-        scaleFactor = e.ScaleFactor;
-};
+window.DpiChanged += (_, e) => Volatile.Write(ref scaleFactor, e.ScaleFactor);
 window.MouseMove += (_, e) =>
 {
-    using (stateLock.EnterScope())
-    {
-        pointerX = (float)e.Position.X;
-        pointerY = (float)e.Position.Y;
-        pointerInside = true;
-    }
+    Volatile.Write(ref pointerPacked, PackPoint((float)e.Position.X, (float)e.Position.Y));
+    Volatile.Write(ref pointerInside, 1);
 };
-window.MouseLeave += (_, _) =>
-{
-    using (stateLock.EnterScope())
-        pointerInside = false;
-};
-window.MouseDown += (_, e) =>
-{
-    using (stateLock.EnterScope())
-        ripples.Add(((float)e.Position.X, (float)e.Position.Y, stopwatch.Elapsed.TotalSeconds));
-};
+window.MouseLeave += (_, _) => Volatile.Write(ref pointerInside, 0);
+window.MouseDown += (_, e) => ripples.Enqueue(((float)e.Position.X, (float)e.Position.Y, stopwatch.Elapsed.TotalSeconds));
 window.KeyDown += (_, e) =>
 {
     if (e.Key is Key.Escape)
@@ -109,11 +92,8 @@ window.KeyDown += (_, e) =>
     }
     else if (e.Key is Key.F1)
     {
-        using (stateLock.EnterScope())
-        {
-            fpsCapEnabled = !fpsCapEnabled;
-            resetFpsRequested = true;
-        }
+        Volatile.Write(ref fpsCapEnabled, Volatile.Read(ref fpsCapEnabled) is 0 ? 1 : 0);
+        Volatile.Write(ref resetFpsRequested, 1);
     }
     else if (e.Key is Key.F2)
     {
@@ -123,8 +103,7 @@ window.KeyDown += (_, e) =>
             GraphicsPresentMode.Mailbox => GraphicsPresentMode.Immediate,
             _ => GraphicsPresentMode.Fifo,
         };
-        using (stateLock.EnterScope())
-            resetFpsRequested = true;
+        Volatile.Write(ref resetFpsRequested, 1);
     }
 };
 
@@ -155,10 +134,14 @@ Thread renderThread = new(() =>
 
     SKImage? cachedBgImage = null;
     SKImage? cachedCoreImage = null;
+    SKImage? cachedPointerImage = null;
     int cachedWidth = 0;
     int cachedHeight = 0;
     float cachedCoreRadius = 0;
+    float cachedPointerScale = 0;
 
+    const int waveSegments = 64;
+    var wavePoints = new SKPoint[waveSegments + 1];
     List<(float X, float Y, double StartTime)> activeRipples = [];
     const double targetFrameSeconds = 1.0 / 60.0;
     double nextFrameDeadline = stopwatch.Elapsed.TotalSeconds;
@@ -168,34 +151,20 @@ Thread renderThread = new(() =>
         while (Volatile.Read(ref running))
         {
             double elapsed = stopwatch.Elapsed.TotalSeconds;
-            float currentPointerX;
-            float currentPointerY;
-            bool currentPointerInside;
-            float currentScale;
-            bool currentFpsCap;
+            var (currentPointerX, currentPointerY) = UnpackPoint(Volatile.Read(ref pointerPacked));
+            bool currentPointerInside = Volatile.Read(ref pointerInside) is not 0;
+            float currentScale = Volatile.Read(ref scaleFactor);
+            bool currentFpsCap = Volatile.Read(ref fpsCapEnabled) is not 0;
 
-            using (stateLock.EnterScope())
+            if (Interlocked.Exchange(ref resetFpsRequested, 0) is not 0)
             {
-                currentPointerX = pointerX;
-                currentPointerY = pointerY;
-                currentPointerInside = pointerInside;
-                currentScale = scaleFactor;
-                currentFpsCap = fpsCapEnabled;
-
-                if (resetFpsRequested)
-                {
-                    resetFpsRequested = false;
-                    frameCounter = 0;
-                    fpsWindowStart = elapsed;
-                    nextFrameDeadline = elapsed;
-                }
-
-                if (ripples.Count > 0)
-                {
-                    activeRipples.AddRange(ripples);
-                    ripples.Clear();
-                }
+                frameCounter = 0;
+                fpsWindowStart = elapsed;
+                nextFrameDeadline = elapsed;
             }
+
+            while (ripples.TryDequeue(out var ripple))
+                activeRipples.Add(ripple);
 
             using var frame = surface.BeginFrame();
             if (frame is null)
@@ -235,8 +204,16 @@ Thread renderThread = new(() =>
                 || MathF.Abs(cachedCoreRadius - coreRadius) > 0.5f)
             {
                 cachedCoreImage?.Dispose();
-                cachedCoreImage = BakeCoreGlow(coreRadius, currentScale);
+                cachedCoreImage = BakeRadialGlow(coreRadius, currentScale, [new(0xFFFFFFFF), new(0xFF38BDF8), new(0x000EA5E9)], [0f, 0.45f, 1f]);
                 cachedCoreRadius = coreRadius;
+            }
+
+            if (cachedPointerImage is null
+                || MathF.Abs(cachedPointerScale - currentScale) > 0.01f)
+            {
+                cachedPointerImage?.Dispose();
+                cachedPointerImage = BakeRadialGlow(72f, currentScale, [new(0x66F472B6), new(0x00F472B6)], [0f, 1f]);
+                cachedPointerScale = currentScale;
             }
 
             // 1. 背景渐变（直接像素拷贝）
@@ -248,28 +225,22 @@ Thread renderThread = new(() =>
             float cx = logicalWidth * 0.5f;
             float cy = logicalHeight * 0.5f;
 
-            // 2. 动态正弦波纹
-            using (SKPathBuilder waveBuilder = new())
+            // 2. 动态正弦波纹（复用点数组，避免每帧分配 SKPath）
+            float phaseA = (float)(elapsed * 2.2);
+            float phaseB = (float)(elapsed * 1.4);
+            for (int i = 0; i <= waveSegments; i++)
             {
-                const int segments = 64;
-                for (int i = 0; i <= segments; i++)
-                {
-                    float t = (float)i / segments;
-                    float x = t * logicalWidth;
-                    float y = cy
-                        + (MathF.Sin((t * MathF.PI * 4f) + (float)(elapsed * 2.2)) * 28f)
-                        + (MathF.Cos((t * MathF.PI * 7f) - (float)(elapsed * 1.4)) * 12f);
-                    if (i is 0)
-                        waveBuilder.MoveTo(x, y);
-                    else
-                        waveBuilder.LineTo(x, y);
-                }
-
-                using var wavePath = waveBuilder.Detach();
-                strokePaint.Color = new(0x5538BDF8);
-                strokePaint.StrokeWidth = 2.5f;
-                canvas.DrawPath(wavePath, strokePaint);
+                float t = (float)i / waveSegments;
+                float x = t * logicalWidth;
+                float y = cy
+                    + (MathF.Sin((t * MathF.PI * 4f) + phaseA) * 28f)
+                    + (MathF.Cos((t * MathF.PI * 7f) - phaseB) * 12f);
+                wavePoints[i] = new(x, y);
             }
+
+            strokePaint.Color = new(0x5538BDF8);
+            strokePaint.StrokeWidth = 2.5f;
+            canvas.DrawPoints(SKPointMode.Polygon, wavePoints, strokePaint);
 
             // 3. 旋转几何花瓣与轨道
             canvas.Save();
@@ -297,18 +268,11 @@ Thread renderThread = new(() =>
             SKRect coreDest = new(cx - coreRadius, cy - coreRadius, cx + coreRadius, cy + coreRadius);
             canvas.DrawImage(cachedCoreImage, coreDest, SKSamplingOptions.Default, imagePaint);
 
-            // 5. 鼠标交互光晕与点击涟漪
+            // 5. 鼠标交互光晕（使用预烘焙纹理）与点击涟漪
             if (currentPointerInside)
             {
-                using var pointerShader = SKShader.CreateRadialGradient(
-                    new(currentPointerX, currentPointerY),
-                    72f,
-                    [new(0x66F472B6), new(0x00F472B6)],
-                    [0f, 1f],
-                    SKShaderTileMode.Clamp);
-                fillPaint.Shader = pointerShader;
-                canvas.DrawCircle(currentPointerX, currentPointerY, 72f, fillPaint);
-                fillPaint.Shader = null;
+                SKRect pointerDest = new(currentPointerX - 72f, currentPointerY - 72f, currentPointerX + 72f, currentPointerY + 72f);
+                canvas.DrawImage(cachedPointerImage, pointerDest, SKSamplingOptions.Default, imagePaint);
             }
 
             for (int i = activeRipples.Count - 1; i >= 0; i--)
@@ -405,6 +369,7 @@ Thread renderThread = new(() =>
         presentBlob?.Dispose();
         cachedBgImage?.Dispose();
         cachedCoreImage?.Dispose();
+        cachedPointerImage?.Dispose();
     }
 })
 {
@@ -440,6 +405,18 @@ app.MainWindow = window;
 app.Run();
 StopRenderThreadAndDisposeSurface();
 
+static long PackPoint(float x, float y)
+{
+    return ((long)BitConverter.SingleToUInt32Bits(x) << 32) | BitConverter.SingleToUInt32Bits(y);
+}
+
+
+static (float X, float Y) UnpackPoint(long packed)
+{
+    return (BitConverter.UInt32BitsToSingle((uint)(packed >>> 32)), BitConverter.UInt32BitsToSingle((uint)packed));
+}
+
+
 static SKTextBlob? ShapeToBlob(SKShaper shaper, string text, SKFont font)
 {
     var result = shaper.Shape(text, font);
@@ -473,7 +450,7 @@ static SKImage BakeBackground(int width, int height)
     return surface.Snapshot();
 }
 
-static SKImage BakeCoreGlow(float radius, float scale)
+static SKImage BakeRadialGlow(float radius, float scale, SKColor[] colors, float[] colorPos)
 {
     int size = Math.Max(2, (int)MathF.Ceiling(radius * 2f * scale));
     using var surface = SKSurface.Create(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul));
@@ -481,8 +458,8 @@ static SKImage BakeCoreGlow(float radius, float scale)
     using var shader = SKShader.CreateRadialGradient(
         new(half, half),
         half,
-        [new(0xFFFFFFFF), new(0xFF38BDF8), new(0x000EA5E9)],
-        [0f, 0.45f, 1f],
+        colors,
+        colorPos,
         SKShaderTileMode.Clamp);
     using SKPaint paint = new() { IsAntialias = true, Shader = shader };
     surface.Canvas.DrawCircle(half, half, half, paint);
