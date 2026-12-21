@@ -17,15 +17,18 @@ namespace Shimakaze.Foundation.Windowing.Threading;
 /// </param>
 public sealed class DispatcherTimer(Dispatcher dispatcher, DispatcherPriority priority = DispatcherPriority.Normal) : IDisposable
 {
+    private const int StateStopped = 0;
+    private const int StateRunning = 1;
+    private const int StateDisposed = 2;
+
     private static readonly TimeSpan MaxInterval = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
     private readonly Dispatcher _dispatcher = dispatcher;
     private readonly DispatcherPriority _priority = priority;
-    private readonly Lock _lock = new();
     private Timer? _timer;
-    private TimeSpan _interval = TimeSpan.FromMilliseconds(16);
-    private bool _isEnabled;
-    private bool _disposed;
+    private long _intervalTicks = TimeSpan.FromMilliseconds(16).Ticks;
+    private int _state = StateStopped;
+    private int _version;
     private int _tickPending;
 
     /// <summary>
@@ -46,25 +49,16 @@ public sealed class DispatcherTimer(Dispatcher dispatcher, DispatcherPriority pr
     /// </summary>
     public TimeSpan Interval
     {
-        get
-        {
-            using (_lock.EnterScope())
-                return _interval;
-        }
+        get => new(Interlocked.Read(ref _intervalTicks));
         set
         {
             ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxInterval);
 
-            using (_lock.EnterScope())
-            {
-                _interval = value;
-                if (_isEnabled
-                    && _timer is not null)
-                {
-                    _timer.Change(value, value);
-                }
-            }
+            _ = Interlocked.Exchange(ref _intervalTicks, value.Ticks);
+            int version = Interlocked.Increment(ref _version);
+            if (Volatile.Read(ref _state) is StateRunning)
+                ReplaceTimer(version, value);
         }
     }
 
@@ -73,11 +67,7 @@ public sealed class DispatcherTimer(Dispatcher dispatcher, DispatcherPriority pr
     /// </summary>
     public bool IsEnabled
     {
-        get
-        {
-            using (_lock.EnterScope())
-                return _isEnabled;
-        }
+        get => Volatile.Read(ref _state) is StateRunning;
         set
         {
             if (value)
@@ -92,15 +82,15 @@ public sealed class DispatcherTimer(Dispatcher dispatcher, DispatcherPriority pr
     /// </summary>
     public void Start()
     {
-        using (_lock.EnterScope())
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_isEnabled)
-                return;
+        int previous = Interlocked.CompareExchange(ref _state, StateRunning, StateStopped);
+        ObjectDisposedException.ThrowIf(previous is StateDisposed, this);
 
-            _isEnabled = true;
-            _timer = new(OnTimerCallback, null, _interval, _interval);
-        }
+        if (previous is not StateStopped)
+            return;
+
+        int version = Interlocked.Increment(ref _version);
+        TimeSpan interval = new(Interlocked.Read(ref _intervalTicks));
+        ReplaceTimer(version, interval);
     }
 
     /// <summary>
@@ -108,61 +98,60 @@ public sealed class DispatcherTimer(Dispatcher dispatcher, DispatcherPriority pr
     /// </summary>
     public void Stop()
     {
-        using (_lock.EnterScope())
-        {
-            if (!_isEnabled)
-                return;
+        if (Interlocked.CompareExchange(ref _state, StateStopped, StateRunning) is not StateRunning)
+            return;
 
-            _isEnabled = false;
-            _timer?.Dispose();
-            _timer = null;
-        }
+        _ = Interlocked.Increment(ref _version);
+        Interlocked.Exchange(ref _timer, null)?.Dispose();
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        using (_lock.EnterScope())
-        {
-            if (_disposed)
-                return;
+        if (Interlocked.Exchange(ref _state, StateDisposed) is StateDisposed)
+            return;
 
-            _disposed = true;
-            _isEnabled = false;
-            _timer?.Dispose();
-            _timer = null;
+        _ = Interlocked.Increment(ref _version);
+        Interlocked.Exchange(ref _timer, null)?.Dispose();
+    }
+
+    private void ReplaceTimer(int expectedVersion, TimeSpan interval)
+    {
+        Timer newTimer = new(OnTimerCallback, null, interval, interval);
+        if (Volatile.Read(ref _version) != expectedVersion
+            || Volatile.Read(ref _state) is not StateRunning)
+        {
+            newTimer.Dispose();
+            return;
+        }
+
+        Interlocked.Exchange(ref _timer, newTimer)?.Dispose();
+
+        if (Volatile.Read(ref _version) != expectedVersion
+            || Volatile.Read(ref _state) is not StateRunning)
+        {
+            if (Interlocked.CompareExchange(ref _timer, null, newTimer) == newTimer)
+                newTimer.Dispose();
         }
     }
 
     private void OnTimerCallback(object? state)
     {
-        using (_lock.EnterScope())
-        {
-            if (!_isEnabled
-                || _disposed)
-            {
-                return;
-            }
-        }
+        if (Volatile.Read(ref _state) is not StateRunning)
+            return;
 
         if (Interlocked.Exchange(ref _tickPending, 1) is not 0)
             return;
 
-        _dispatcher.InvokeAsync(_priority, OnTick);
+        _ = _dispatcher.InvokeAsync(_priority, OnTick);
     }
 
     private void OnTick()
     {
         try
         {
-            using (_lock.EnterScope())
-            {
-                if (!_isEnabled
-                    || _disposed)
-                {
-                    return;
-                }
-            }
+            if (Volatile.Read(ref _state) is not StateRunning)
+                return;
 
             Tick?.Invoke(this, EventArgs.Empty);
         }
