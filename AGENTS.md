@@ -4,18 +4,22 @@
 
 ## 1. 仓库概览
 
-跨平台 .NET 窗口抽象库（解决方案 `Shimakaze.Foundation.slnx`）：
+跨平台 .NET 窗口与图形基础抽象库（解决方案 `Shimakaze.Foundation.slnx`）：
 
 | 项目 | 职责 |
 |---|---|
-| `src/Shimakaze.Foundation.Windowing.Abstractions` | 跨平台接口与基类（`Application`、`Window`、`Dispatcher`、`IClipboard` 等） |
+| `src/Shimakaze.Foundation.Windowing.Abstractions` | 跨平台窗口接口与基类（`Application`、`Window`、`IWindowNativeHandle`、`Dispatcher`、`IClipboard` 等） |
 | `src/Shimakaze.Foundation.Windowing.Win32` | Windows 后端（`CsWin32` + `NativeMethods.json`，TSF 使用 `ComWrappers`） |
-| `src/Shimakaze.Foundation.Windowing.Cocoa` | macOS 后端（Objective-C Runtime / AppKit / Carbon） |
+| `src/Shimakaze.Foundation.Windowing.Cocoa` | macOS 后端（Objective-C Runtime / AppKit / QuartzCore `CAMetalLayer` / Carbon） |
 | `src/Shimakaze.Foundation.Windowing.Linux.Common` | Linux 公共组件（`libdbus`、XDG Portal、托盘、通知、全局热键） |
 | `src/Shimakaze.Foundation.Windowing.X` | Linux X11 后端 |
 | `src/Shimakaze.Foundation.Windowing.Wayland` | Linux Wayland 后端 |
-| `src/Shimakaze.Foundation.Windowing` | 聚合门面 |
-| `example/Shimakaze.Foundation.Windowing.Example` | 示例程序（`<IsPackable>false</IsPackable>`） |
+| `src/Shimakaze.Foundation.Windowing` | 窗口聚合门面 |
+| `src/Shimakaze.Foundation.Graphics.Abstractions` | 跨平台绘图契约（`IGraphicsSurface`、`IGraphicsFrame`，集成 `SkiaSharp` + `SkiaSharp.HarfBuzz`） |
+| `src/Shimakaze.Foundation.Graphics.Windowing` | 窗口到图形 API 后端桥接（基于 Google Dawn / `WebGPUSharp` 的 `DawnWindowSurface`） |
+| `src/Shimakaze.Foundation.Graphics` | 图形聚合门面 |
+| `example/Shimakaze.Foundation.Windowing.Example` | 窗口能力示例程序（`<IsPackable>false</IsPackable>`） |
+| `example/Shimakaze.Foundation.Graphics.Example` | 图形绘制示例程序（`<IsPackable>false</IsPackable>`） |
 
 ## 2. 技术红线（必须遵守）
 
@@ -31,6 +35,7 @@
   - 原生动态库加载应延迟探测（`NativeLibrary.TryLoad` / `TryGetExport`），避免在缺失库的环境抛出 `TypeInitializationException`。
   - 涉及 `GCHandle` 的字段不得标记为 `readonly`，释放后置为 `default` 并防止双重释放。
 - **剪贴板契约**：`IClipboard` 以 `GetPayloads()`、`GetPayload(string mediaType)`、`SetPayloads(params ReadOnlySpan<ClipboardPayload> payloads)` 为核心原语；`SetText` / `SetHtml` / `SetImage` 等便捷方法通过接口默认实现复用 `SetPayloads`，确保多格式可同时写入并共存。
+- **图形表面生命周期**：绑定到 `Window` 的图形表面（如 `DawnWindowSurface`）必须在销毁所属 `Window` 之前完成释放与解绑（例如在 `Window.Closing` 中停止渲染线程并释放表面）；渲染循环可运行在独立渲染线程，UI 线程仅负责维护窗口对象与事件派发。
 - **文件编码**：所有源码与配置文件统一使用 UTF-8 编码。如果 PowerShell 7 可用，优先使用它；否则在使用 Windows PowerShell 5.1 时应特别注意编码问题。
 
 ## 3. C# 编码风格
