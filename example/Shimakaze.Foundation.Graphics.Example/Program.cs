@@ -71,6 +71,7 @@ float pointerX = 480f;
 float pointerY = 320f;
 bool pointerInside = false;
 float scaleFactor = window.ScaleFactor;
+bool fpsCapEnabled = true;
 bool resetFpsRequested = false;
 List<(float X, float Y, double StartTime)> ripples = [];
 
@@ -106,7 +107,15 @@ window.KeyDown += (_, e) =>
     {
         window.Close();
     }
-    else if (e.Key is Key.V)
+    else if (e.Key is Key.F1)
+    {
+        using (stateLock.EnterScope())
+        {
+            fpsCapEnabled = !fpsCapEnabled;
+            resetFpsRequested = true;
+        }
+    }
+    else if (e.Key is Key.F2)
     {
         surface.PresentMode = surface.PresentMode switch
         {
@@ -137,7 +146,7 @@ Thread renderThread = new(() =>
     string pipelineMode = surface.IsGraphiteDawnActive ? "Dawn + Skia Graphite" : "Dawn SwapChain + Skia Raster";
     using var titleBlob = ShapeToBlob(textShaper, "Shimakaze.Foundation.Graphics MVP", titleFont);
     using var backendBlob = ShapeToBlob(textShaper, $"Backend: {surface.BackendKind} ({pipelineMode})", bodyFont);
-    using var hintBlob = ShapeToBlob(textShaper, "移动/点击鼠标交互 · 按 V 切换 Fifo/Mailbox/Immediate · 按 Esc 退出", bodyFont);
+    using var hintBlob = ShapeToBlob(textShaper, "移动/点击鼠标交互 · F1 切换60帧锁 · F2 切换呈现模式 · Esc 退出", bodyFont);
 
     SKTextBlob? metricsBlob = null;
     string lastMetricsText = string.Empty;
@@ -151,6 +160,8 @@ Thread renderThread = new(() =>
     float cachedCoreRadius = 0;
 
     List<(float X, float Y, double StartTime)> activeRipples = [];
+    const double targetFrameSeconds = 1.0 / 60.0;
+    double nextFrameDeadline = stopwatch.Elapsed.TotalSeconds;
 
     try
     {
@@ -161,6 +172,7 @@ Thread renderThread = new(() =>
             float currentPointerY;
             bool currentPointerInside;
             float currentScale;
+            bool currentFpsCap;
 
             using (stateLock.EnterScope())
             {
@@ -168,12 +180,14 @@ Thread renderThread = new(() =>
                 currentPointerY = pointerY;
                 currentPointerInside = pointerInside;
                 currentScale = scaleFactor;
+                currentFpsCap = fpsCapEnabled;
 
                 if (resetFpsRequested)
                 {
                     resetFpsRequested = false;
                     frameCounter = 0;
                     fpsWindowStart = elapsed;
+                    nextFrameDeadline = elapsed;
                 }
 
                 if (ripples.Count > 0)
@@ -343,9 +357,11 @@ Thread renderThread = new(() =>
 
             var requestedMode = surface.PresentMode;
             var actualMode = surface.ActualPresentMode;
-            string presentText = requestedMode == actualMode
-                ? $"PresentMode: {requestedMode}"
-                : $"PresentMode: {requestedMode} (实际: {actualMode})";
+            string modeLabel = requestedMode == actualMode
+                ? $"{requestedMode}"
+                : $"{requestedMode} (实际: {actualMode})";
+            string capLabel = currentFpsCap ? "60 FPS" : "不限";
+            string presentText = $"PresentMode: {modeLabel}  ·  帧率锁: {capLabel}";
             if (!string.Equals(presentText, lastPresentText, StringComparison.Ordinal))
             {
                 presentBlob?.Dispose();
@@ -361,6 +377,26 @@ Thread renderThread = new(() =>
 
             canvas.Restore();
             frame.Present();
+
+            if (currentFpsCap)
+            {
+                nextFrameDeadline += targetFrameSeconds;
+                double now = stopwatch.Elapsed.TotalSeconds;
+                if (nextFrameDeadline < now - targetFrameSeconds)
+                    nextFrameDeadline = now;
+
+                while (Volatile.Read(ref running))
+                {
+                    double remaining = nextFrameDeadline - stopwatch.Elapsed.TotalSeconds;
+                    if (remaining <= 0)
+                        break;
+
+                    if (remaining > 0.002)
+                        Thread.Sleep(1);
+                    else
+                        Thread.SpinWait(64);
+                }
+            }
         }
     }
     finally
