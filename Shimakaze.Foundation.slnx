@@ -13,6 +13,11 @@
     <File Path="LICENSE" />
     <File Path="nuget.config" />
   </Folder>
+  <Folder Name="/Graphics/">
+    <Project Path="src/Shimakaze.Foundation.Graphics.Abstractions/Shimakaze.Foundation.Graphics.Abstractions.csproj" />
+    <Project Path="src/Shimakaze.Foundation.Graphics.Windowing/Shimakaze.Foundation.Graphics.Windowing.csproj" />
+    <Project Path="src/Shimakaze.Foundation.Graphics/Shimakaze.Foundation.Graphics.csproj" />
+  </Folder>
   <Folder Name="/Windowing/">
     <Project Path="src/Shimakaze.Foundation.Windowing.Abstractions/Shimakaze.Foundation.Windowing.Abstractions.csproj" />
     <Project Path="src/Shimakaze.Foundation.Windowing.Cocoa/Shimakaze.Foundation.Windowing.Cocoa.csproj" />
