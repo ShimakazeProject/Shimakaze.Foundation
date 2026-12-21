@@ -10,4 +10,9 @@
     <ProjectReference Include="..\..\src\Shimakaze.Foundation.Windowing\Shimakaze.Foundation.Windowing.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
+  </ItemGroup>
+
 </Project>
