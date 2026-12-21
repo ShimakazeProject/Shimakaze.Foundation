@@ -32,6 +32,13 @@
   - `libX11.so.6`
   - `libXcursor.so.1`
   - `libXrandr.so.2`
+- **GNU/Linux 图形后端（`Shimakaze.Foundation.Graphics` / Dawn + SkiaSharp）**
+  - `libfontconfig.so.1`（`SkiaSharp.NativeAssets.Linux`）
+  - `libstdc++.so.6`（`SkiaSharp.NativeAssets.Linux` / `HarfBuzzSharp.NativeAssets.Linux`）
+  - `libc++.so.1`（Dawn）
+  - `libc++abi.so.1`（Dawn）
+  - `libunwind.so.1`（LLVM `libunwind`，Dawn）
+  - `libvulkan.so.1` 及对应 GPU / Mesa Vulkan 驱动（Dawn，WSL2/WSLg 建议安装 `mesa-vulkan-drivers`）
 
 各平台能力支持矩阵与已知差异见 [docs/capabilities.md](docs/capabilities.md)。
 
