@@ -5,54 +5,20 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using Shimakaze.Foundation.Windowing;
-using Shimakaze.Foundation.Windowing.Cocoa;
 using Shimakaze.Foundation.Windowing.Example;
 using Shimakaze.Foundation.Windowing.Input;
 using Shimakaze.Foundation.Windowing.Threading;
-using Shimakaze.Foundation.Windowing.Wayland;
-using Shimakaze.Foundation.Windowing.Win32;
-using Shimakaze.Foundation.Windowing.X;
 
-// 通过运行时 if 选择平台后端（不使用平台条件编译）
 // 可通过第一个参数指定后端："win32"、"cocoa"、"wayland"、"x" / "x11"
-string? preferred = args is { Length: > 0 } ? args[0].Trim().ToLowerInvariant() : null;
-
-if (preferred is "win32")
+var preferredBackend = (args is { Length: > 0 } ? args[0].Trim().ToLowerInvariant() : null) switch
 {
-    if (OperatingSystem.IsWindowsVersionAtLeast(5, 1, 2600))
-        Win32Application.Initialize();
-}
-else if (preferred is "cocoa")
-{
-    if (OperatingSystem.IsMacOS())
-        CocoaApplication.Initialize();
-}
-else if (preferred is "x" or "x11")
-{
-    if (OperatingSystem.IsLinux())
-        XApplication.Initialize();
-}
-else if (preferred is "wayland")
-{
-    if (OperatingSystem.IsLinux())
-        WaylandApplication.Initialize();
-}
-else
-{
-    if (OperatingSystem.IsWindowsVersionAtLeast(5, 1, 2600))
-    {
-        Win32Application.Initialize();
-    }
-    else if (OperatingSystem.IsMacOS())
-    {
-        CocoaApplication.Initialize();
-    }
-    else if (OperatingSystem.IsLinux())
-    {
-        WaylandApplication.Initialize();
-        XApplication.Initialize();
-    }
-}
+    "win32" => WindowingBackend.Win32,
+    "cocoa" => WindowingBackend.Cocoa,
+    "wayland" => WindowingBackend.Wayland,
+    "x" or "x11" => WindowingBackend.X11,
+    _ => WindowingBackend.Auto,
+};
+Application.Initialize(preferredBackend);
 
 using var app = Application.Create();
 using var window = app.CreateWindow();

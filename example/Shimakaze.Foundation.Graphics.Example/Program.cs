@@ -7,53 +7,20 @@ using System.Threading;
 using Shimakaze.Foundation.Graphics;
 using Shimakaze.Foundation.Graphics.Windowing;
 using Shimakaze.Foundation.Windowing;
-using Shimakaze.Foundation.Windowing.Cocoa;
 using Shimakaze.Foundation.Windowing.Input;
-using Shimakaze.Foundation.Windowing.Wayland;
-using Shimakaze.Foundation.Windowing.Win32;
-using Shimakaze.Foundation.Windowing.X;
 
 using SkiaSharp;
 using SkiaSharp.HarfBuzz;
 
-string? preferred = args is { Length: > 0 } ? args[0].Trim().ToLowerInvariant() : null;
-
-if (preferred is "win32")
+var preferredBackend = (args is { Length: > 0 } ? args[0].Trim().ToLowerInvariant() : null) switch
 {
-    if (OperatingSystem.IsWindowsVersionAtLeast(5, 1, 2600))
-        Win32Application.Initialize();
-}
-else if (preferred is "cocoa")
-{
-    if (OperatingSystem.IsMacOS())
-        CocoaApplication.Initialize();
-}
-else if (preferred is "x" or "x11")
-{
-    if (OperatingSystem.IsLinux())
-        XApplication.Initialize();
-}
-else if (preferred is "wayland")
-{
-    if (OperatingSystem.IsLinux())
-        WaylandApplication.Initialize();
-}
-else
-{
-    if (OperatingSystem.IsWindowsVersionAtLeast(5, 1, 2600))
-    {
-        Win32Application.Initialize();
-    }
-    else if (OperatingSystem.IsMacOS())
-    {
-        CocoaApplication.Initialize();
-    }
-    else if (OperatingSystem.IsLinux())
-    {
-        WaylandApplication.Initialize();
-        XApplication.Initialize();
-    }
-}
+    "win32" => WindowingBackend.Win32,
+    "cocoa" => WindowingBackend.Cocoa,
+    "wayland" => WindowingBackend.Wayland,
+    "x" or "x11" => WindowingBackend.X11,
+    _ => WindowingBackend.Auto,
+};
+Application.Initialize(preferredBackend);
 
 using var app = Application.Create();
 using var window = app.CreateWindow();

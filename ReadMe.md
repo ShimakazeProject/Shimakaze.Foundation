@@ -38,26 +38,9 @@
 ### 快速开始
 
 ```csharp
-using System;
 using Shimakaze.Foundation.Windowing;
-using Shimakaze.Foundation.Windowing.Cocoa;
-using Shimakaze.Foundation.Windowing.Wayland;
-using Shimakaze.Foundation.Windowing.Win32;
-using Shimakaze.Foundation.Windowing.X;
 
-if (OperatingSystem.IsWindowsVersionAtLeast(5, 1, 2600))
-{
-    Win32Application.Initialize();
-}
-else if (OperatingSystem.IsMacOS())
-{
-    CocoaApplication.Initialize();
-}
-else if (OperatingSystem.IsLinux())
-{
-    WaylandApplication.Initialize();
-    XApplication.Initialize();
-}
+Application.Initialize();
 
 using var app = Application.Create();
 using var window = app.CreateWindow();
