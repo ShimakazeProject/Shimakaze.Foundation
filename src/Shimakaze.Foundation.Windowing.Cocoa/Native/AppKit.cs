@@ -8,12 +8,13 @@ internal static partial class AppKit
     private const string AppKitFramework = "/System/Library/Frameworks/AppKit.framework/AppKit";
     private const string CoreGraphicsFramework = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
     private const string CoreVideoFramework = "/System/Library/Frameworks/CoreVideo.framework/CoreVideo";
+    private const string QuartzCoreFramework = "/System/Library/Frameworks/QuartzCore.framework/QuartzCore";
 
     private static readonly Lock InitLock = new();
     private static bool s_initialized;
 
     /// <summary>
-    /// 确保 AppKit 框架已加载到进程中，使所有 AppKit Objective-C 类对运行时可见。
+    /// 确保 AppKit 与 QuartzCore 框架已加载到进程中，使所有 AppKit 与 Core Animation Objective-C 类对运行时可见。
     /// </summary>
     public static void EnsureLoaded()
     {
@@ -26,6 +27,7 @@ internal static partial class AppKit
                 return;
 
             _ = NSApplicationLoad();
+            _ = NativeLibrary.TryLoad(QuartzCoreFramework, out _);
             s_initialized = true;
         }
     }

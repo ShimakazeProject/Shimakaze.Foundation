@@ -14,6 +14,7 @@ public sealed partial class CocoaWindow : Window
 {
     private nint _handle;
     private nint _view;
+    private nint _metalLayer;
     private nint _delegate;
     private nint _customCursor;
     private LogicalSize _minSize;
@@ -76,6 +77,7 @@ public sealed partial class CocoaWindow : Window
         {
             Views[_view] = this;
             ObjC.Call(_view, "setAutoresizingMask:", (nuint)18); // NSViewWidthSizable | NSViewHeightSizable
+            _metalLayer = AttachMetalLayer(_view);
             ObjC.Call(_handle, "setContentView:", _view);
             ObjC.Call(_handle, "makeFirstResponder:", _view);
 
@@ -107,7 +109,7 @@ public sealed partial class CocoaWindow : Window
     }
 
     /// <inheritdoc />
-    public override IWindowNativeHandle NativeHandle => new CocoaNativeHandle(_handle, _view);
+    public override IWindowNativeHandle NativeHandle => new CocoaNativeHandle(_handle, _view, _metalLayer);
 
     /// <inheritdoc />
     public override WindowCapabilities Capabilities =>
@@ -694,6 +696,8 @@ public sealed partial class CocoaWindow : Window
             _view = 0;
         }
 
+        _metalLayer = 0;
+
         ObjC.Call(windowHandle, "setDelegate:", 0);
         if (_delegate is not 0)
         {
@@ -756,6 +760,28 @@ public sealed partial class CocoaWindow : Window
         nint nsCursor = ResolveSystemCursor(_cursorType);
         if (nsCursor is not 0)
             ObjC.Call(nsCursor, "set");
+    }
+
+    private static nint AttachMetalLayer(nint view)
+    {
+        nint metalLayerClass = ObjC.GetClass("CAMetalLayer");
+        if (metalLayerClass is 0)
+            return 0;
+
+        nint existingLayer = ObjC.Call(view, "layer");
+        if (existingLayer is not 0
+            && ObjC.CallBool(existingLayer, "isKindOfClass:", metalLayerClass))
+        {
+            return existingLayer;
+        }
+
+        nint metalLayer = ObjC.Call(metalLayerClass, "layer");
+        if (metalLayer is 0)
+            return 0;
+
+        ObjC.Call(view, "setWantsLayer:", true);
+        ObjC.Call(view, "setLayer:", metalLayer);
+        return metalLayer;
     }
 
     private static nint ResolveSystemCursor(CursorType cursorType)
