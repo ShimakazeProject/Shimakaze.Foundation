@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="WebGPUSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Shimakaze.Foundation.Graphics.Abstractions\Shimakaze.Foundation.Graphics.Abstractions.csproj" />
     <ProjectReference Include="..\Shimakaze.Foundation.Windowing.Abstractions\Shimakaze.Foundation.Windowing.Abstractions.csproj" />
   </ItemGroup>

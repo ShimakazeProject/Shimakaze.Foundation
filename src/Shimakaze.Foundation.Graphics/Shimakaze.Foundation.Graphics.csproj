@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Shimakaze.Foundation.Graphics.Abstractions\Shimakaze.Foundation.Graphics.Abstractions.csproj" />
+    <ProjectReference Include="..\Shimakaze.Foundation.Graphics.Windowing\Shimakaze.Foundation.Graphics.Windowing.csproj" />
   </ItemGroup>
 
 </Project>
