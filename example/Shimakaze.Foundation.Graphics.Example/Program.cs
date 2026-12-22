@@ -35,10 +35,10 @@ using var surface = window.CreateDawnSurface(new()
 });
 
 long pointerPacked = PackPoint(480f, 320f);
-int pointerInside = 0;
+bool pointerInside = false;
 float scaleFactor = window.ScaleFactor;
-int fpsCapEnabled = 1;
-int resetFpsRequested = 0;
+bool fpsCapEnabled = true;
+bool resetFpsRequested = false;
 ConcurrentQueue<(float X, float Y, double StartTime)> ripples = new();
 
 var stopwatch = Stopwatch.StartNew();
@@ -47,9 +47,9 @@ window.DpiChanged += (_, e) => Volatile.Write(ref scaleFactor, e.ScaleFactor);
 window.MouseMove += (_, e) =>
 {
     Volatile.Write(ref pointerPacked, PackPoint((float)e.Position.X, (float)e.Position.Y));
-    Volatile.Write(ref pointerInside, 1);
+    Volatile.Write(ref pointerInside, true);
 };
-window.MouseLeave += (_, _) => Volatile.Write(ref pointerInside, 0);
+window.MouseLeave += (_, _) => Volatile.Write(ref pointerInside, false);
 window.MouseDown += (_, e) => ripples.Enqueue(((float)e.Position.X, (float)e.Position.Y, stopwatch.Elapsed.TotalSeconds));
 window.KeyDown += (_, e) =>
 {
@@ -59,8 +59,8 @@ window.KeyDown += (_, e) =>
     }
     else if (e.Key is Key.F1)
     {
-        Volatile.Write(ref fpsCapEnabled, Volatile.Read(ref fpsCapEnabled) is 0 ? 1 : 0);
-        Volatile.Write(ref resetFpsRequested, 1);
+        Volatile.Write(ref fpsCapEnabled, !Volatile.Read(ref fpsCapEnabled));
+        Volatile.Write(ref resetFpsRequested, true);
     }
     else if (e.Key is Key.F2)
     {
@@ -70,7 +70,7 @@ window.KeyDown += (_, e) =>
             GraphicsPresentMode.Mailbox => GraphicsPresentMode.Immediate,
             _ => GraphicsPresentMode.Fifo,
         };
-        Volatile.Write(ref resetFpsRequested, 1);
+        Volatile.Write(ref resetFpsRequested, true);
     }
 };
 
@@ -119,11 +119,11 @@ Thread renderThread = new(() =>
         {
             double elapsed = stopwatch.Elapsed.TotalSeconds;
             var (currentPointerX, currentPointerY) = UnpackPoint(Volatile.Read(ref pointerPacked));
-            bool currentPointerInside = Volatile.Read(ref pointerInside) is not 0;
+            bool currentPointerInside = Volatile.Read(ref pointerInside);
             float currentScale = Volatile.Read(ref scaleFactor);
-            bool currentFpsCap = Volatile.Read(ref fpsCapEnabled) is not 0;
+            bool currentFpsCap = Volatile.Read(ref fpsCapEnabled);
 
-            if (Interlocked.Exchange(ref resetFpsRequested, 0) is not 0)
+            if (Interlocked.Exchange(ref resetFpsRequested, false))
             {
                 frameCounter = 0;
                 fpsWindowStart = elapsed;
