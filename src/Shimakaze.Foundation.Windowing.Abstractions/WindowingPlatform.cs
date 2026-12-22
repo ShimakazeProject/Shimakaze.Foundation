@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 
 namespace Shimakaze.Foundation.Windowing;
@@ -9,8 +8,7 @@ namespace Shimakaze.Foundation.Windowing;
 /// </summary>
 public static class WindowingPlatform
 {
-    private static readonly Lock Lock = new();
-    private static readonly List<(string Name, Func<bool> IsSupported, Func<Application> Factory)> Backends = [];
+    private static (string Name, Func<bool> IsSupported, Func<Application> Factory)[] s_backends = [];
 
     /// <summary>
     /// 注册一个窗口平台后端。通常由各后端程序集的模块初始化器调用。
@@ -30,8 +28,16 @@ public static class WindowingPlatform
         ArgumentNullException.ThrowIfNull(isSupported);
         ArgumentNullException.ThrowIfNull(factory);
 
-        using (Lock.EnterScope())
-            Backends.Add((name, isSupported, factory));
+        var entry = (name, isSupported, factory);
+        while (true)
+        {
+            var current = Volatile.Read(ref s_backends);
+            var updated = new (string Name, Func<bool> IsSupported, Func<Application> Factory)[current.Length + 1];
+            Array.Copy(current, updated, current.Length);
+            updated[current.Length] = entry;
+            if (Interlocked.CompareExchange(ref s_backends, updated, current) == current)
+                return;
+        }
     }
 
     /// <summary>
@@ -45,13 +51,11 @@ public static class WindowingPlatform
     /// </exception>
     public static Application CreateApplication()
     {
-        using (Lock.EnterScope())
+        var backends = Volatile.Read(ref s_backends);
+        foreach ((string _, var isSupported, var factory) in backends)
         {
-            foreach ((string _, var isSupported, var factory) in Backends)
-            {
-                if (isSupported())
-                    return factory();
-            }
+            if (isSupported())
+                return factory();
         }
 
         throw new PlatformNotSupportedException("当前运行环境没有可用的窗口平台后端。");
