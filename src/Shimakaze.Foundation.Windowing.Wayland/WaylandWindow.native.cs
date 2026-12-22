@@ -1,3 +1,4 @@
+using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -58,10 +59,12 @@ public sealed unsafe partial class WaylandWindow
 
         if (width > 0 && height > 0)
         {
+            int clientWidth = Math.Max(1, width - window.DecorationExtraWidth);
+            int clientHeight = Math.Max(1, height - window.DecorationExtraHeight);
             window._inConfigure = true;
             try
             {
-                window.Size = new(width, height);
+                window.Size = new(clientWidth, clientHeight);
             }
             finally
             {
@@ -80,6 +83,8 @@ public sealed unsafe partial class WaylandWindow
             window._bufferReleased = true;
         else if (window._retiredBuffers.Remove(buffer))
             DestroyBufferObject(buffer);
+        else
+            window.HandleDecorationBufferRelease(buffer);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -90,7 +95,8 @@ public sealed unsafe partial class WaylandWindow
 
         // mode: 1 = client_side（客户端自行绘制装饰），2 = server_side。
         window._decorationMode = mode;
-        window.Invalidate();
+        window.ApplyMinMaxSize();
+        window.UpdateDecorationsAndGeometry();
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

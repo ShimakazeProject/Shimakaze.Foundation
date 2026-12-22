@@ -34,16 +34,44 @@ public sealed unsafe partial class WaylandApplication
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnPointerEnter(nint data, nint pointer, uint serial, nint surface, int sx, int sy)
     {
-        if (GCHandle.FromIntPtr(data).Target is WaylandApplication app && app.Windows.TryGetValue(surface, out var window))
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
+            return;
+
+        app.LastSerial = serial;
+        LogicalPoint position = new(sx / 256.0, sy / 256.0);
+
+        if (app.DecorationSurfaces.TryGetValue(surface, out var deco))
         {
-            app.LastSerial = serial;
+            app._pointerWindow?.RaiseMouseLeave();
+            app._pointerWindow = null;
+
+            if (app._decorationPointerWindow != deco.Window)
+                app._decorationPointerWindow?.ClearClientSideHover();
+
+            app._decorationPointerWindow = deco.Window;
+            app._decorationPointerPart = deco.Part;
+            app._decorationPointerPosition = position;
+            deco.Window.UpdateClientSideHover(deco.Part, position);
+            return;
+        }
+
+        if (app.Windows.TryGetValue(surface, out var window))
+        {
+            if (app._decorationPointerWindow is not null)
+            {
+                app._decorationPointerWindow.ClearClientSideHover();
+                app._decorationPointerWindow = null;
+                app._decorationPointerPart = 0;
+            }
+
             if (app._pointerWindow != window)
             {
                 app._pointerWindow?.RaiseMouseLeave();
                 window.RaiseMouseEnter();
             }
+
             app._pointerWindow = window;
-            app._pointerPosition = new(sx / 256.0, sy / 256.0);
+            app._pointerPosition = position;
         }
     }
 
@@ -54,10 +82,19 @@ public sealed unsafe partial class WaylandApplication
             return;
 
         app.LastSerial = serial;
+        if (app.DecorationSurfaces.TryGetValue(surface, out var deco)
+            && app._decorationPointerWindow == deco.Window
+            && app._decorationPointerPart == deco.Part)
+        {
+            app._decorationPointerWindow = null;
+            app._decorationPointerPart = 0;
+            deco.Window.ClearClientSideHover();
+            return;
+        }
+
         if (app.Windows.TryGetValue(surface, out var window) && app._pointerWindow == window)
         {
             app._pointerWindow = null;
-            window.ClearClientSideHover();
             window.RaiseMouseLeave();
         }
     }
@@ -65,31 +102,46 @@ public sealed unsafe partial class WaylandApplication
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnPointerMotion(nint data, nint pointer, uint time, int sx, int sy)
     {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app || app._pointerWindow is null)
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
             return;
 
-        app._pointerPosition = new(sx / 256.0, sy / 256.0);
-        app._pointerWindow.UpdateClientSideHover(app._pointerPosition);
+        LogicalPoint position = new(sx / 256.0, sy / 256.0);
+        if (app._decorationPointerWindow is not null)
+        {
+            app._decorationPointerPosition = position;
+            app._decorationPointerWindow.UpdateClientSideHover(app._decorationPointerPart, position);
+            return;
+        }
+
+        if (app._pointerWindow is null)
+            return;
+
+        app._pointerPosition = position;
         app._pointerWindow.RaiseMouseMove(new(app._pointerPosition, app._modifiers));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnPointerButton(nint data, nint pointer, uint serial, uint time, uint button, uint state)
     {
-        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app || app._pointerWindow is null)
+        if (GCHandle.FromIntPtr(data).Target is not WaylandApplication app)
             return;
 
         app.LastSerial = serial;
         var mapped = WaylandInput.MapMouseButton(button);
+        if (app._decorationPointerWindow is not null)
+        {
+            if (state is 1)
+                _ = app._decorationPointerWindow.HandleClientSidePointerButton(app._decorationPointerPart, mapped, app._decorationPointerPosition, serial);
+            return;
+        }
+
+        if (app._pointerWindow is null)
+            return;
+
         if (state is 1)
-        {
-            if (!app._pointerWindow.HandleClientSidePointerButton(mapped, app._pointerPosition, serial))
-                app._pointerWindow.RaiseMouseDown(new(mapped, app._pointerPosition, app._modifiers));
-        }
+            app._pointerWindow.RaiseMouseDown(new(mapped, app._pointerPosition, app._modifiers));
         else
-        {
             app._pointerWindow.RaiseMouseUp(new(mapped, app._pointerPosition, app._modifiers));
-        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

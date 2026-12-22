@@ -35,9 +35,11 @@ public sealed unsafe partial class WaylandApplication : Application
     private readonly List<nint> _outputOrder = [];
 
     internal readonly ConcurrentDictionary<nint, WaylandWindow> Windows = new();
+    internal readonly ConcurrentDictionary<nint, (WaylandWindow Window, int Part)> DecorationSurfaces = new();
     internal nint Display { get; private set; }
     internal nint Registry { get; private set; }
     internal nint Compositor { get; private set; }
+    internal nint Subcompositor { get; private set; }
     internal nint XdgWmBase { get; private set; }
     internal nint Seat { get; private set; }
     internal nint Pointer { get; private set; }
@@ -55,6 +57,9 @@ public sealed unsafe partial class WaylandApplication : Application
     private readonly XdgGlobalShortcuts _globalShortcuts = new();
     private readonly Dictionary<int, XdgGlobalShortcuts.ShortcutRegistration> _hotkeyRegistrations = [];
     private WaylandWindow? _pointerWindow;
+    private WaylandWindow? _decorationPointerWindow;
+    private int _decorationPointerPart;
+    private LogicalPoint _decorationPointerPosition;
     private WaylandWindow? _keyboardWindow;
     private WaylandWindow? _imeWindow;
     private bool _imeComposing;
@@ -305,6 +310,12 @@ public sealed unsafe partial class WaylandApplication : Application
         {
             WaylandClient.wl_proxy_destroy(XdgWmBase);
             XdgWmBase = 0;
+        }
+
+        if (Subcompositor is not 0)
+        {
+            WaylandClient.wl_proxy_destroy(Subcompositor);
+            Subcompositor = 0;
         }
 
         if (Compositor is not 0)

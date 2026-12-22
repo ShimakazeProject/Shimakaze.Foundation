@@ -28,6 +28,19 @@ public sealed unsafe partial class WaylandApplication
                 Math.Min(version, 4u),
                 0);
         }
+        else if (ifaceName is "wl_subcompositor")
+        {
+            app.Subcompositor = WaylandClient.wl_proxy_marshal_flags(
+                registry,
+                0,
+                WaylandInterfaces.WlSubcompositor,
+                Math.Min(version, 1u),
+                0,
+                name,
+                "wl_subcompositor",
+                Math.Min(version, 1u),
+                0);
+        }
         else if (ifaceName is "xdg_wm_base")
         {
             app.XdgWmBase = WaylandClient.wl_proxy_marshal_flags(

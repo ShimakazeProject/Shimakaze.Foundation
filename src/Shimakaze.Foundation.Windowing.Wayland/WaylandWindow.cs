@@ -16,6 +16,7 @@ namespace Shimakaze.Foundation.Windowing.Wayland;
 public sealed unsafe partial class WaylandWindow : Window
 {
     private const int ClientDecorationTitleBarHeight = 30;
+    private const int ClientDecorationBorderWidth = 1;
     private const int ClientDecorationButtonWidth = 46;
     private const int ClientDecorationEdgeSize = 8;
 
@@ -59,8 +60,14 @@ public sealed unsafe partial class WaylandWindow : Window
     private double _opacity = 1.0;
     private WindowState _state = WindowState.Normal;
     private bool _bufferDirty;
+    private bool _decorationDirty = true;
+    private bool _hasExternalSurface;
     private uint _decorationMode;
     private WaylandTitleText? _titleText;
+    private DecorationSubsurface? _topDecoration;
+    private DecorationSubsurface? _leftDecoration;
+    private DecorationSubsurface? _rightDecoration;
+    private DecorationSubsurface? _bottomDecoration;
     private int _hoveredButton; // 0=None, 1=Minimize, 2=Maximize, 3=Close
     private long _lastTitleBarClickTicks;
 
@@ -144,7 +151,14 @@ public sealed unsafe partial class WaylandWindow : Window
     }
 
     /// <inheritdoc />
-    public override IWindowNativeHandle NativeHandle => new WaylandNativeHandle(_app.Display, _surface);
+    public override IWindowNativeHandle NativeHandle
+    {
+        get
+        {
+            _hasExternalSurface = true;
+            return new WaylandNativeHandle(_app.Display, _surface);
+        }
+    }
 
     /// <inheritdoc />
     public override string Title
@@ -161,7 +175,7 @@ public sealed unsafe partial class WaylandWindow : Window
                 WaylandClient.wl_proxy_get_version(_xdgToplevel),
                 0,
                 value);
-            Invalidate();
+            InvalidateDecorations();
         }
     }
 
@@ -254,7 +268,8 @@ public sealed unsafe partial class WaylandWindow : Window
                 _ = WaylandClient.wl_display_flush(_app.Display);
             }
 
-            Invalidate();
+            ApplyMinMaxSize();
+            UpdateDecorationsAndGeometry();
         }
     }
 
@@ -298,19 +313,7 @@ public sealed unsafe partial class WaylandWindow : Window
         {
             EnsureNotDestroyed();
             _minSize = value;
-
-            if (_xdgToplevel is not 0)
-            {
-                WaylandClient.wl_proxy_marshal_flags(
-                    _xdgToplevel,
-                    8,
-                    null,
-                    WaylandClient.wl_proxy_get_version(_xdgToplevel),
-                    0,
-                    (int)Math.Round(value.Width),
-                    (int)Math.Round(value.Height));
-                _ = WaylandClient.wl_display_flush(_app.Display);
-            }
+            ApplyMinMaxSize();
         }
     }
 
@@ -326,19 +329,7 @@ public sealed unsafe partial class WaylandWindow : Window
         {
             EnsureNotDestroyed();
             _maxSize = value;
-
-            if (_xdgToplevel is not 0)
-            {
-                WaylandClient.wl_proxy_marshal_flags(
-                    _xdgToplevel,
-                    7,
-                    null,
-                    WaylandClient.wl_proxy_get_version(_xdgToplevel),
-                    0,
-                    (int)Math.Round(value.Width),
-                    (int)Math.Round(value.Height));
-                _ = WaylandClient.wl_display_flush(_app.Display);
-            }
+            ApplyMinMaxSize();
         }
     }
 
@@ -534,8 +525,13 @@ public sealed unsafe partial class WaylandWindow : Window
     {
         EnsureNotDestroyed();
         _isVisible = false;
-        WaylandClient.wl_proxy_marshal_flags(_surface, 1, null, WaylandClient.wl_proxy_get_version(_surface), 0, 0, 0, 0);
-        _bufferAttached = false;
+        HideDecorations();
+        if (!_hasExternalSurface)
+        {
+            WaylandClient.wl_proxy_marshal_flags(_surface, 1, null, WaylandClient.wl_proxy_get_version(_surface), 0, 0, 0, 0);
+            _bufferAttached = false;
+        }
+
         CommitSurface();
     }
 
@@ -584,6 +580,7 @@ public sealed unsafe partial class WaylandWindow : Window
             return;
 
         _disposed = true;
+        DestroyDecorations();
         _titleText?.Dispose();
         DestroyCustomCursor();
         DestroyBuffer();
@@ -656,12 +653,18 @@ public sealed unsafe partial class WaylandWindow : Window
         uint version = WaylandClient.wl_proxy_get_version(_surface);
         if (_isVisible && _configured)
         {
-            bool newBuffer = EnsureBuffer();
-            if (_shmBuffer is not 0 && (newBuffer || !_bufferAttached))
+            UpdateWindowGeometry();
+            UpdateDecorations();
+
+            if (!_hasExternalSurface)
             {
-                WaylandClient.wl_proxy_marshal_flags(_surface, 1, null, version, 0, _shmBuffer, 0, 0);
-                WaylandClient.wl_proxy_marshal_flags(_surface, 2, null, version, 0, 0, 0, _bufferWidth, _bufferHeight);
-                _bufferAttached = true;
+                bool newBuffer = EnsureBuffer();
+                if (_shmBuffer is not 0 && (newBuffer || !_bufferAttached))
+                {
+                    WaylandClient.wl_proxy_marshal_flags(_surface, 1, null, version, 0, _shmBuffer, 0, 0);
+                    WaylandClient.wl_proxy_marshal_flags(_surface, 2, null, version, 0, 0, 0, _bufferWidth, _bufferHeight);
+                    _bufferAttached = true;
+                }
             }
         }
 
@@ -857,17 +860,23 @@ public sealed unsafe partial class WaylandWindow : Window
         if (_isFullscreen != fullscreen)
         {
             _isFullscreen = fullscreen;
-            Invalidate();
+            ApplyMinMaxSize();
+            UpdateDecorationsAndGeometry();
         }
+
+        var previousState = _state;
         if (maximized)
             SetState(WindowState.Maximized);
         else if (_state is WindowState.Maximized)
             SetState(WindowState.Normal);
 
+        if (previousState != _state)
+            InvalidateDecorations();
+
         if (_isFocused != activated)
         {
             _isFocused = activated;
-            Invalidate();
+            InvalidateDecorations();
             if (activated)
                 RaiseGotFocus();
             else
@@ -897,14 +906,105 @@ public sealed unsafe partial class WaylandWindow : Window
     private bool UseClientDecorations
         => !_isBorderless
         && !_isFullscreen
+        && _app.Subcompositor is not 0
         && (_decoration is 0 || _decorationMode is 1u);
 
-    private void Invalidate()
+    private int DecorationExtraWidth
+        => UseClientDecorations ? ClientDecorationBorderWidth * 2 : 0;
+
+    private int DecorationExtraHeight
+        => UseClientDecorations ? ClientDecorationTitleBarHeight + ClientDecorationBorderWidth : 0;
+
+    private void ApplyMinMaxSize()
+    {
+        if (_xdgToplevel is 0)
+            return;
+
+        uint version = WaylandClient.wl_proxy_get_version(_xdgToplevel);
+        int extraWidth = DecorationExtraWidth;
+        int extraHeight = DecorationExtraHeight;
+
+        int minWidth = (int)Math.Round(_minSize.Width);
+        int minHeight = (int)Math.Round(_minSize.Height);
+        WaylandClient.wl_proxy_marshal_flags(
+            _xdgToplevel,
+            8,
+            null,
+            version,
+            0,
+            minWidth > 0 ? minWidth + extraWidth : 0,
+            minHeight > 0 ? minHeight + extraHeight : 0);
+
+        int maxWidth = (int)Math.Round(_maxSize.Width);
+        int maxHeight = (int)Math.Round(_maxSize.Height);
+        WaylandClient.wl_proxy_marshal_flags(
+            _xdgToplevel,
+            7,
+            null,
+            version,
+            0,
+            maxWidth > 0 ? maxWidth + extraWidth : 0,
+            maxHeight > 0 ? maxHeight + extraHeight : 0);
+
+        _ = WaylandClient.wl_display_flush(_app.Display);
+    }
+
+    private void UpdateWindowGeometry()
+    {
+        if (_xdgSurface is 0)
+            return;
+
+        int width = Math.Max(1, (int)Math.Round(_size.Width));
+        int height = Math.Max(1, (int)Math.Round(_size.Height));
+        uint xdgVersion = WaylandClient.wl_proxy_get_version(_xdgSurface);
+
+        if (UseClientDecorations)
+        {
+            WaylandClient.wl_proxy_marshal_flags(
+                _xdgSurface,
+                3,
+                null,
+                xdgVersion,
+                0,
+                -ClientDecorationBorderWidth,
+                -ClientDecorationTitleBarHeight,
+                width + (ClientDecorationBorderWidth * 2),
+                height + ClientDecorationTitleBarHeight + ClientDecorationBorderWidth);
+        }
+        else
+        {
+            WaylandClient.wl_proxy_marshal_flags(
+                _xdgSurface,
+                3,
+                null,
+                xdgVersion,
+                0,
+                0,
+                0,
+                width,
+                height);
+        }
+    }
+
+    private void InvalidateDecorations()
     {
         if (_surface is 0)
             return;
 
-        _bufferDirty = true;
+        _decorationDirty = true;
+        if (_isVisible && _configured)
+        {
+            UpdateDecorations();
+            _ = WaylandClient.wl_display_flush(_app.Display);
+        }
+    }
+
+    private void UpdateDecorationsAndGeometry()
+    {
+        if (_surface is 0)
+            return;
+
+        _decorationDirty = true;
         if (_isVisible && _configured)
             CommitSurface();
     }

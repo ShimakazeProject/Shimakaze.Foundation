@@ -83,6 +83,9 @@ internal static unsafe partial class WaylandClient
     internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, nint arg0, nint arg1);
 
     [LibraryImport(WaylandLib)]
+    internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, nint arg0, nint arg1, nint arg2);
+
+    [LibraryImport(WaylandLib)]
     internal static partial nint wl_proxy_marshal_flags(nint proxy, uint opcode, WlInterface* @interface, uint version, uint flags, int arg0, int arg1);
 
     [LibraryImport(WaylandLib)]
@@ -135,7 +138,9 @@ internal static unsafe class WaylandInterfaces
 
     public static WlInterface* WlRegistry => Get("wl_registry_interface");
     public static WlInterface* WlCompositor => Get("wl_compositor_interface");
+    public static WlInterface* WlSubcompositor => Get("wl_subcompositor_interface");
     public static WlInterface* WlSurface => Get("wl_surface_interface");
+    public static WlInterface* WlSubsurface => Get("wl_subsurface_interface");
     public static WlInterface* WlSeat => Get("wl_seat_interface");
     public static WlInterface* WlPointer => Get("wl_pointer_interface");
     public static WlInterface* WlKeyboard => Get("wl_keyboard_interface");
