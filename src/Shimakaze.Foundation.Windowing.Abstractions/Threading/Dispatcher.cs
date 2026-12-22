@@ -27,9 +27,9 @@ public sealed class Dispatcher : IDisposable
     private readonly Thread _thread;
     private readonly Action _wakeUp;
     private readonly SynchronizationContext? _previousSyncContext;
-    private int _wakeUpRequested;
-    private int _isShutDown;
-    private int _disposed;
+    private bool _wakeUpRequested;
+    private bool _isShutDown;
+    private bool _disposed;
 
     /// <summary>
     /// 初始化调度器，并将当前线程绑定为 UI 线程。
@@ -98,7 +98,7 @@ public sealed class Dispatcher : IDisposable
     /// <summary>
     /// 获取一个值，指示调度器是否已关闭。
     /// </summary>
-    internal bool IsShutDown => Volatile.Read(ref _isShutDown) is not 0;
+    internal bool IsShutDown => Volatile.Read(ref _isShutDown);
 
     /// <summary>
     /// 获取队列中待执行任务的快照数量。
@@ -118,14 +118,14 @@ public sealed class Dispatcher : IDisposable
     /// <summary>
     /// 清除唤醒请求标记。平台主循环应在开始处理队列 <b>之前</b> 调用，以避免丢失唤醒。
     /// </summary>
-    internal void ResetWakeUp() => Volatile.Write(ref _wakeUpRequested, 0);
+    internal void ResetWakeUp() => Volatile.Write(ref _wakeUpRequested, false);
 
     /// <summary>
     /// 请求唤醒平台主循环。
     /// </summary>
     internal void RequestWakeUp()
     {
-        if (Interlocked.Exchange(ref _wakeUpRequested, 1) is 0)
+        if (!Interlocked.Exchange(ref _wakeUpRequested, true))
             _wakeUp();
     }
 
@@ -134,7 +134,7 @@ public sealed class Dispatcher : IDisposable
     /// </summary>
     internal void Shutdown()
     {
-        Volatile.Write(ref _isShutDown, 1);
+        Volatile.Write(ref _isShutDown, true);
         while (TryDequeue(out var task))
             task.Cancel();
     }
@@ -246,7 +246,7 @@ public sealed class Dispatcher : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) is not 0)
+        if (Interlocked.Exchange(ref _disposed, true))
             return;
 
         Shutdown();

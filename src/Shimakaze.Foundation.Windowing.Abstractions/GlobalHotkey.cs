@@ -11,7 +11,7 @@ namespace Shimakaze.Foundation.Windowing;
 public sealed class GlobalHotkey : IDisposable
 {
     private readonly Action<int> _unregister;
-    private int _disposed;
+    private bool _disposed;
 
     internal GlobalHotkey(int id, Key key, KeyModifiers modifiers, Action<int> unregister)
     {
@@ -39,7 +39,7 @@ public sealed class GlobalHotkey : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) is 0)
+        if (!Interlocked.Exchange(ref _disposed, true))
             _unregister(Id);
     }
 }

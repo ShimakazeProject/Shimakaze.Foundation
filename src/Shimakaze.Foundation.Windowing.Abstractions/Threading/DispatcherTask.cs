@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,9 +29,12 @@ internal abstract class DispatcherTask(DispatcherPriority priority)
 /// </summary>
 internal sealed class DispatcherTask<TResult> : DispatcherTask, IDispatcherTask<TResult>
 {
-    private const int StateWaiting = 0;
-    private const int StateRunning = 1;
-    private const int StateDone = 2;
+    private enum ExecutionState : byte
+    {
+        Waiting = 0,
+        Running = 1,
+        Done = 2,
+    }
 
     private readonly Dispatcher _dispatcher;
     private readonly Func<CancellationToken, TResult> _action;
@@ -38,7 +42,7 @@ internal sealed class DispatcherTask<TResult> : DispatcherTask, IDispatcherTask<
     private readonly TaskCompletionSource<TResult> _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Awaiter _awaiter;
     private readonly CancellationTokenRegistration _registration;
-    private int _state;
+    private ExecutionState _state;
 
     public DispatcherTask(
         Dispatcher dispatcher,
@@ -65,7 +69,7 @@ internal sealed class DispatcherTask<TResult> : DispatcherTask, IDispatcherTask<
         TaskStatus.RanToCompletion => DispatcherTaskStatus.Completed,
         TaskStatus.Faulted => DispatcherTaskStatus.Faulted,
         TaskStatus.Canceled => DispatcherTaskStatus.Canceled,
-        TaskStatus.Created or TaskStatus.WaitingForActivation or TaskStatus.WaitingToRun or TaskStatus.Running or TaskStatus.WaitingForChildrenToComplete => Volatile.Read(ref _state) is StateRunning ? DispatcherTaskStatus.Running : DispatcherTaskStatus.WaitingToRun,
+        TaskStatus.Created or TaskStatus.WaitingForActivation or TaskStatus.WaitingToRun or TaskStatus.Running or TaskStatus.WaitingForChildrenToComplete => ReadState() is ExecutionState.Running ? DispatcherTaskStatus.Running : DispatcherTaskStatus.WaitingToRun,
         _ => DispatcherTaskStatus.WaitingToRun,
     };
 
@@ -75,9 +79,15 @@ internal sealed class DispatcherTask<TResult> : DispatcherTask, IDispatcherTask<
 
     public IDispatcherTaskAwaiter<TResult> GetAwaiter() => _awaiter;
 
+    private ExecutionState ReadState()
+        => (ExecutionState)Volatile.Read(ref Unsafe.As<ExecutionState, byte>(ref _state));
+
+    private void WriteState(ExecutionState state)
+        => Volatile.Write(ref Unsafe.As<ExecutionState, byte>(ref _state), (byte)state);
+
     private void OnCanceled()
     {
-        if (Interlocked.CompareExchange(ref _state, StateDone, StateWaiting) is StateWaiting)
+        if (Interlocked.CompareExchange(ref _state, ExecutionState.Done, ExecutionState.Waiting) is ExecutionState.Waiting)
         {
             _registration.Unregister();
             _tcs.TrySetCanceled(CancellationToken);
@@ -86,7 +96,7 @@ internal sealed class DispatcherTask<TResult> : DispatcherTask, IDispatcherTask<
 
     public override void Cancel()
     {
-        if (Interlocked.CompareExchange(ref _state, StateDone, StateWaiting) is StateWaiting)
+        if (Interlocked.CompareExchange(ref _state, ExecutionState.Done, ExecutionState.Waiting) is ExecutionState.Waiting)
         {
             _registration.Unregister();
             _tcs.TrySetCanceled();
@@ -95,7 +105,7 @@ internal sealed class DispatcherTask<TResult> : DispatcherTask, IDispatcherTask<
 
     public override void Invoke()
     {
-        if (Interlocked.CompareExchange(ref _state, StateRunning, StateWaiting) is not StateWaiting)
+        if (Interlocked.CompareExchange(ref _state, ExecutionState.Running, ExecutionState.Waiting) is not ExecutionState.Waiting)
             return;
 
         _registration.Dispose();
@@ -103,17 +113,17 @@ internal sealed class DispatcherTask<TResult> : DispatcherTask, IDispatcherTask<
         {
             CancellationToken.ThrowIfCancellationRequested();
             var result = _action(CancellationToken);
-            Volatile.Write(ref _state, StateDone);
+            WriteState(ExecutionState.Done);
             _tcs.TrySetResult(result);
         }
         catch (OperationCanceledException ex) when (ex.CancellationToken == CancellationToken && CancellationToken.IsCancellationRequested)
         {
-            Volatile.Write(ref _state, StateDone);
+            WriteState(ExecutionState.Done);
             _tcs.TrySetCanceled(CancellationToken);
         }
         catch (Exception ex)
         {
-            Volatile.Write(ref _state, StateDone);
+            WriteState(ExecutionState.Done);
             _tcs.TrySetException(ex);
             if (_propagateUnhandledException
                 && !_dispatcher.RaiseUnhandledException(ex))
