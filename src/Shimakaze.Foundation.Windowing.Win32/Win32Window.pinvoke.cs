@@ -20,7 +20,7 @@ public sealed unsafe partial class Win32Window
 
     private static void EnsureWindowClassRegistered()
     {
-        if (s_windowClassAtom is not 0)
+        if (Volatile.Read(ref s_windowClassAtom) is not 0)
             return;
 
         using (ClassLock.EnterScope())
@@ -42,9 +42,11 @@ public sealed unsafe partial class Win32Window
                     lpszClassName = pClassName,
                 };
 
-                s_windowClassAtom = PInvoke.RegisterClassEx(wc);
-                if (s_windowClassAtom is 0)
+                ushort atom = PInvoke.RegisterClassEx(wc);
+                if (atom is 0)
                     throw new Win32Exception(Marshal.GetLastWin32Error());
+
+                Volatile.Write(ref s_windowClassAtom, atom);
             }
         }
     }

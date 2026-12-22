@@ -517,8 +517,9 @@ public sealed unsafe partial class CocoaApplication : Application
 
     private static nint EnsureObserverClass()
     {
-        if (s_observerClass is not 0)
-            return s_observerClass;
+        nint existing = Volatile.Read(ref s_observerClass);
+        if (existing is not 0)
+            return existing;
 
         using (ObserverClassLock.EnterScope())
         {
@@ -530,7 +531,7 @@ public sealed unsafe partial class CocoaApplication : Application
             ObjC.AddMethod(cls, "onThemeChanged:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&OnThemeChangedNative, "v@:@");
             ObjC.AddMethod(cls, "onDispatchTimer:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&OnDispatchTimerNative, "v@:@");
             ObjC.RegisterClassPair(cls);
-            s_observerClass = cls;
+            Volatile.Write(ref s_observerClass, cls);
             return cls;
         }
     }

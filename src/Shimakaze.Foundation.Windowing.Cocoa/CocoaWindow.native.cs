@@ -31,8 +31,9 @@ public sealed unsafe partial class CocoaWindow
 
     private static nint EnsureWindowClass()
     {
-        if (s_windowClass is not 0)
-            return s_windowClass;
+        nint existing = Volatile.Read(ref s_windowClass);
+        if (existing is not 0)
+            return existing;
 
         using (ClassLock.EnterScope())
         {
@@ -44,15 +45,16 @@ public sealed unsafe partial class CocoaWindow
             ObjC.AddMethod(cls, "canBecomeKeyWindow", (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte>)&OnCanBecomeKeyOrMainWindowNative, "B@:");
             ObjC.AddMethod(cls, "canBecomeMainWindow", (nint)(delegate* unmanaged[Cdecl]<nint, nint, byte>)&OnCanBecomeKeyOrMainWindowNative, "B@:");
             ObjC.RegisterClassPair(cls);
-            s_windowClass = cls;
+            Volatile.Write(ref s_windowClass, cls);
             return cls;
         }
     }
 
     private static nint EnsureViewClass()
     {
-        if (s_viewClass is not 0)
-            return s_viewClass;
+        nint existing = Volatile.Read(ref s_viewClass);
+        if (existing is not 0)
+            return existing;
 
         using (ClassLock.EnterScope())
         {
@@ -127,15 +129,16 @@ public sealed unsafe partial class CocoaWindow
             }
 
             ObjC.RegisterClassPair(cls);
-            s_viewClass = cls;
+            Volatile.Write(ref s_viewClass, cls);
             return cls;
         }
     }
 
     private static nint EnsureDelegateClass()
     {
-        if (s_delegateClass is not 0)
-            return s_delegateClass;
+        nint existing = Volatile.Read(ref s_delegateClass);
+        if (existing is not 0)
+            return existing;
 
         using (ClassLock.EnterScope())
         {
@@ -160,7 +163,7 @@ public sealed unsafe partial class CocoaWindow
             ObjC.AddMethod(cls, "windowDidChangeScreen:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&OnWindowDidChangeBackingPropertiesNative, "v@:@");
 
             ObjC.RegisterClassPair(cls);
-            s_delegateClass = cls;
+            Volatile.Write(ref s_delegateClass, cls);
             return cls;
         }
     }

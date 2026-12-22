@@ -18,7 +18,7 @@ internal static partial class AppKit
     /// </summary>
     public static void EnsureLoaded()
     {
-        if (s_initialized)
+        if (Volatile.Read(ref s_initialized))
             return;
 
         using (InitLock.EnterScope())
@@ -28,7 +28,7 @@ internal static partial class AppKit
 
             _ = NSApplicationLoad();
             _ = NativeLibrary.TryLoad(QuartzCoreFramework, out _);
-            s_initialized = true;
+            Volatile.Write(ref s_initialized, true);
         }
     }
 

@@ -194,7 +194,7 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
 
     private static void EnsureClassRegistered()
     {
-        if (s_classRegistered)
+        if (Volatile.Read(ref s_classRegistered))
             return;
 
         using (ClassLock.EnterScope())
@@ -214,7 +214,7 @@ internal sealed unsafe partial class Win32TrayIcon : ITrayIcon
                 };
 
                 PInvoke.RegisterClassEx(in wc);
-                s_classRegistered = true;
+                Volatile.Write(ref s_classRegistered, true);
             }
         }
     }

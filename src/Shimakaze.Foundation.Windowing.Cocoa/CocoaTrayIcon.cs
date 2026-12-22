@@ -153,8 +153,9 @@ internal sealed unsafe class CocoaTrayIcon : ITrayIcon
 
     private static nint EnsureTargetClass()
     {
-        if (s_targetClass is not 0)
-            return s_targetClass;
+        nint existing = Volatile.Read(ref s_targetClass);
+        if (existing is not 0)
+            return existing;
 
         using (ClassLock.EnterScope())
         {
@@ -165,7 +166,7 @@ internal sealed unsafe class CocoaTrayIcon : ITrayIcon
             nint cls = ObjC.AllocateClassPair(baseClass, "ShimakazeStatusItemTarget");
             ObjC.AddMethod(cls, "onStatusItemClicked:", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&OnStatusItemClickedNative, "v@:@");
             ObjC.RegisterClassPair(cls);
-            s_targetClass = cls;
+            Volatile.Write(ref s_targetClass, cls);
             return cls;
         }
     }
