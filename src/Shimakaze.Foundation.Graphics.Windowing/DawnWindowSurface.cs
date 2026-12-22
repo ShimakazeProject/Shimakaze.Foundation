@@ -78,6 +78,7 @@ public sealed class DawnWindowSurface : IGraphicsSurface
 
     private readonly Sampler? _blitSampler;
     private readonly RenderPipeline? _blitPipeline;
+    private readonly RenderPassColorAttachment[] _colorAttachments = new RenderPassColorAttachment[1];
 
     private Texture? _uploadTexture;
     private TextureView? _uploadTextureView;
@@ -149,8 +150,8 @@ public sealed class DawnWindowSurface : IGraphicsSurface
                     AddressModeU = AddressMode.ClampToEdge,
                     AddressModeV = AddressMode.ClampToEdge,
                     AddressModeW = AddressMode.ClampToEdge,
-                    MagFilter = FilterMode.Linear,
-                    MinFilter = FilterMode.Linear,
+                    MagFilter = FilterMode.Nearest,
+                    MinFilter = FilterMode.Nearest,
                     MipmapFilter = MipmapFilterMode.Nearest,
                 });
 
@@ -367,29 +368,34 @@ public sealed class DawnWindowSurface : IGraphicsSurface
         UploadRasterSurface(frameSurface);
 
         var targetView = swapChainTexture.CreateView();
-        var commandEncoder = _device.CreateCommandEncoder(new());
-        var passEncoder = commandEncoder.BeginRenderPass(new()
+        _colorAttachments[0] = new()
         {
-            ColorAttachments =
-            [
-                new()
-                {
-                    View = targetView,
-                    LoadOp = LoadOp.Clear,
-                    StoreOp = StoreOp.Store,
-                    ClearValue = new(0, 0, 0, 1),
-                },
-            ],
-        });
+            View = targetView,
+            LoadOp = LoadOp.Clear,
+            StoreOp = StoreOp.Store,
+            ClearValue = new(0, 0, 0, 1),
+        };
+        try
+        {
+            var commandEncoder = _device.CreateCommandEncoder(new());
+            var passEncoder = commandEncoder.BeginRenderPass(new()
+            {
+                ColorAttachments = _colorAttachments,
+            });
 
-        passEncoder.SetPipeline(_blitPipeline);
-        passEncoder.SetBindGroup(0, _blitBindGroup);
-        passEncoder.Draw(3);
-        passEncoder.End();
+            passEncoder.SetPipeline(_blitPipeline);
+            passEncoder.SetBindGroup(0, _blitBindGroup);
+            passEncoder.Draw(3);
+            passEncoder.End();
 
-        var commandBuffer = commandEncoder.Finish();
-        _queue.Submit(commandBuffer);
-        _surface.Present();
+            var commandBuffer = commandEncoder.Finish();
+            _queue.Submit(commandBuffer);
+            _surface.Present();
+        }
+        finally
+        {
+            _colorAttachments[0] = default;
+        }
     }
 
     private unsafe void UploadRasterSurface(SKSurface rasterSurface)
