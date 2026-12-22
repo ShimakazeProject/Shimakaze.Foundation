@@ -71,7 +71,6 @@ public sealed class DawnWindowSurface : IGraphicsSurface
     private readonly TextureFormat _uploadFormat;
     private readonly SKColorType _skColorType;
     private readonly WebGpuSharp.PresentMode[] _supportedPresentModes;
-    private readonly Lock _stateLock = new();
 
     private readonly SKGraphiteContext? _graphiteContext;
     private readonly SKGraphiteRecorder? _graphiteRecorder;
@@ -84,13 +83,12 @@ public sealed class DawnWindowSurface : IGraphicsSurface
     private BindGroup? _blitBindGroup;
     private SKSurface? _rasterSurface;
 
-    private GraphicsPresentMode _requestedPresentMode;
-    private WebGpuSharp.PresentMode _presentMode;
+    private int _requestedPresentMode;
+    private int _presentMode;
     private WebGpuSharp.PresentMode _configuredPresentMode;
-    private int _pendingWidth;
-    private int _pendingHeight;
+    private long _pendingSize;
     private bool _isConfigured;
-    private bool _needsReconfigure;
+    private int _needsReconfigure;
     private bool _hasActiveFrame;
     private bool _disposed;
 
@@ -126,8 +124,8 @@ public sealed class DawnWindowSurface : IGraphicsSurface
             var supportedPresentModes = capabilities is not null ? capabilities.PresentModes : [];
             (_surfaceFormat, _uploadFormat, _skColorType) = SelectFormats(supportedFormats);
             _supportedPresentModes = supportedPresentModes.ToArray();
-            _requestedPresentMode = effectiveOptions.PresentMode;
-            _presentMode = SelectPresentMode(_supportedPresentModes, _requestedPresentMode);
+            _requestedPresentMode = (int)effectiveOptions.PresentMode;
+            _presentMode = (int)SelectPresentMode(_supportedPresentModes, effectiveOptions.PresentMode);
 
             if (SKGraphiteContext.IsBackendAvailable(SKGraphiteBackend.Dawn))
             {
@@ -191,8 +189,7 @@ public sealed class DawnWindowSurface : IGraphicsSurface
             _window.DpiChanged += OnWindowSizeOrDpiChanged;
 
             var pixelSize = _window.ClientPixelSize;
-            _pendingWidth = pixelSize.Width;
-            _pendingHeight = pixelSize.Height;
+            _pendingSize = PackSize(pixelSize.Width, pixelSize.Height);
             ConfigureSurface(pixelSize.Width, pixelSize.Height);
         }
         catch
@@ -214,48 +211,29 @@ public sealed class DawnWindowSurface : IGraphicsSurface
     /// <inheritdoc />
     public GraphicsPresentMode PresentMode
     {
-        get
-        {
-            using (_stateLock.EnterScope())
-                return _requestedPresentMode;
-        }
+        get => (GraphicsPresentMode)Volatile.Read(ref _requestedPresentMode);
         set
         {
-            using (_stateLock.EnterScope())
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                if (_requestedPresentMode == value)
-                    return;
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            int requested = (int)value;
+            if (Interlocked.Exchange(ref _requestedPresentMode, requested) == requested)
+                return;
 
-                _requestedPresentMode = value;
-                var nextMode = SelectPresentMode(_supportedPresentModes, value);
-                if (_presentMode != nextMode)
-                {
-                    _presentMode = nextMode;
-                    _needsReconfigure = true;
-                }
-            }
+            int nextMode = (int)SelectPresentMode(_supportedPresentModes, value);
+            if (Interlocked.Exchange(ref _presentMode, nextMode) != nextMode)
+                Volatile.Write(ref _needsReconfigure, 1);
         }
     }
 
     /// <summary>
     /// 获取底层 Dawn 表面实际生效的呈现模式（当请求的模式不受当前驱动支持时可能回退到 <see cref="GraphicsPresentMode.Fifo"/>）。
     /// </summary>
-    public GraphicsPresentMode ActualPresentMode
+    public GraphicsPresentMode ActualPresentMode => (WebGpuSharp.PresentMode)Volatile.Read(ref _presentMode) switch
     {
-        get
-        {
-            using (_stateLock.EnterScope())
-            {
-                return _presentMode switch
-                {
-                    WebGpuSharp.PresentMode.Immediate => GraphicsPresentMode.Immediate,
-                    WebGpuSharp.PresentMode.Mailbox => GraphicsPresentMode.Mailbox,
-                    _ => GraphicsPresentMode.Fifo,
-                };
-            }
-        }
-    }
+        WebGpuSharp.PresentMode.Immediate => GraphicsPresentMode.Immediate,
+        WebGpuSharp.PresentMode.Mailbox => GraphicsPresentMode.Mailbox,
+        _ => GraphicsPresentMode.Fifo,
+    };
 
     /// <summary>
     /// 获取一个值，指示当前表面是否正在直接使用 Skia Graphite Dawn 渲染管线。
@@ -270,12 +248,8 @@ public sealed class DawnWindowSurface : IGraphicsSurface
         if (_hasActiveFrame)
             throw new InvalidOperationException("不能在帧绘制进行期间调整表面尺寸。");
 
-        using (_stateLock.EnterScope())
-        {
-            _pendingWidth = width;
-            _pendingHeight = height;
-            _needsReconfigure = false;
-        }
+        _ = Interlocked.Exchange(ref _pendingSize, PackSize(width, height));
+        Volatile.Write(ref _needsReconfigure, 0);
 
         ConfigureSurface(width, height);
     }
@@ -288,19 +262,11 @@ public sealed class DawnWindowSurface : IGraphicsSurface
         if (_hasActiveFrame)
             throw new InvalidOperationException("上一帧尚未结束或释放，不能重复调用 BeginFrame。");
 
-        int targetWidth;
-        int targetHeight;
-        bool shouldReconfigure;
-        using (_stateLock.EnterScope())
+        if (Interlocked.Exchange(ref _needsReconfigure, 0) is not 0)
         {
-            shouldReconfigure = _needsReconfigure;
-            targetWidth = _pendingWidth;
-            targetHeight = _pendingHeight;
-            _needsReconfigure = false;
-        }
-
-        if (shouldReconfigure)
+            var (targetWidth, targetHeight) = UnpackSize(Interlocked.Read(ref _pendingSize));
             ConfigureSurface(targetWidth, targetHeight);
+        }
 
         if (!_isConfigured
             || Width is <= 0
@@ -313,12 +279,8 @@ public sealed class DawnWindowSurface : IGraphicsSurface
         if (surfaceTexture.Status is SurfaceGetCurrentTextureStatus.Outdated
             or SurfaceGetCurrentTextureStatus.Lost)
         {
-            using (_stateLock.EnterScope())
-            {
-                targetWidth = _pendingWidth;
-                targetHeight = _pendingHeight;
-                _needsReconfigure = false;
-            }
+            Volatile.Write(ref _needsReconfigure, 0);
+            var (targetWidth, targetHeight) = UnpackSize(Interlocked.Read(ref _pendingSize));
 
             ConfigureSurface(targetWidth, targetHeight);
             if (!_isConfigured)
@@ -328,14 +290,9 @@ public sealed class DawnWindowSurface : IGraphicsSurface
         }
 
         if (surfaceTexture.Status is SurfaceGetCurrentTextureStatus.SuccessSuboptimal)
-        {
-            using (_stateLock.EnterScope())
-                _needsReconfigure = true;
-        }
+            Volatile.Write(ref _needsReconfigure, 1);
         else if (surfaceTexture.Status is not SurfaceGetCurrentTextureStatus.SuccessOptimal)
-        {
             return null;
-        }
 
         var texture = surfaceTexture.Texture;
         if (texture is null)
@@ -467,8 +424,6 @@ public sealed class DawnWindowSurface : IGraphicsSurface
 
     private void ConfigureSurface(int width, int height)
     {
-        _needsReconfigure = false;
-
         if (width is <= 0
             || height is <= 0)
         {
@@ -483,9 +438,7 @@ public sealed class DawnWindowSurface : IGraphicsSurface
             return;
         }
 
-        WebGpuSharp.PresentMode presentMode;
-        using (_stateLock.EnterScope())
-            presentMode = _presentMode;
+        var presentMode = (WebGpuSharp.PresentMode)Volatile.Read(ref _presentMode);
 
         bool sizeChanged = Width != width
             || Height != height;
@@ -582,13 +535,15 @@ public sealed class DawnWindowSurface : IGraphicsSurface
             return;
 
         var pixelSize = _window.ClientPixelSize;
-        using (_stateLock.EnterScope())
-        {
-            _pendingWidth = pixelSize.Width;
-            _pendingHeight = pixelSize.Height;
-            _needsReconfigure = true;
-        }
+        _ = Interlocked.Exchange(ref _pendingSize, PackSize(pixelSize.Width, pixelSize.Height));
+        Volatile.Write(ref _needsReconfigure, 1);
     }
+
+    private static long PackSize(int width, int height)
+        => ((long)(uint)width << 32) | (uint)height;
+
+    private static (int Width, int Height) UnpackSize(long packed)
+        => ((int)(uint)(packed >>> 32), (int)(uint)packed);
 
     private static unsafe Surface CreateSurfaceFromWindow(Instance instance, Window window)
     {
