@@ -409,20 +409,20 @@ public sealed unsafe partial class WaylandWindow : Window
         if (rgbaData.Length < size)
             return;
 
-        int fd = memfd_create("shimakaze_cursor", 0);
+        int fd = WaylandClient.memfd_create("shimakaze_cursor", 0);
         if (fd < 0)
             return;
 
-        if (ftruncate(fd, size) is not 0)
+        if (WaylandClient.ftruncate(fd, size) is not 0)
         {
-            _ = close(fd);
+            _ = WaylandClient.Close(fd);
             return;
         }
 
-        nint mapped = mmap(0, (nuint)size, 3, 1, fd, 0);
+        nint mapped = WaylandClient.mmap(0, (nuint)size, 3, 1, fd, 0);
         if (mapped == -1)
         {
-            _ = close(fd);
+            _ = WaylandClient.Close(fd);
             return;
         }
 
@@ -435,7 +435,7 @@ public sealed unsafe partial class WaylandWindow : Window
             dst[i + 3] = rgbaData[i + 3];
         }
 
-        _ = munmap(mapped, (nuint)size);
+        _ = WaylandClient.munmap(mapped, (nuint)size);
 
         _cursorPool = WaylandClient.wl_proxy_marshal_flags(
             _app.Shm,
@@ -446,7 +446,7 @@ public sealed unsafe partial class WaylandWindow : Window
             0,
             fd,
             (uint)size);
-        _ = close(fd);
+        _ = WaylandClient.Close(fd);
         if (_cursorPool is 0)
             return;
 
@@ -735,20 +735,20 @@ public sealed unsafe partial class WaylandWindow : Window
     {
         if (_shmPool is 0)
         {
-            int fd = memfd_create("shimakaze_window", 0);
+            int fd = WaylandClient.memfd_create("shimakaze_window", 0);
             if (fd < 0)
                 return false;
 
-            if (ftruncate(fd, size) is not 0)
+            if (WaylandClient.ftruncate(fd, size) is not 0)
             {
-                _ = close(fd);
+                _ = WaylandClient.Close(fd);
                 return false;
             }
 
-            nint mapped = mmap(0, (nuint)size, 3, 1, fd, 0);
+            nint mapped = WaylandClient.mmap(0, (nuint)size, 3, 1, fd, 0);
             if (mapped == -1)
             {
-                _ = close(fd);
+                _ = WaylandClient.Close(fd);
                 return false;
             }
 
@@ -763,8 +763,8 @@ public sealed unsafe partial class WaylandWindow : Window
                 size);
             if (pool is 0)
             {
-                _ = munmap(mapped, (nuint)size);
-                _ = close(fd);
+                _ = WaylandClient.munmap(mapped, (nuint)size);
+                _ = WaylandClient.Close(fd);
                 return false;
             }
 
@@ -780,14 +780,14 @@ public sealed unsafe partial class WaylandWindow : Window
 
         // 按约 2 倍容量增长，拖动缩放时避免每帧重新 ftruncate/mmap。
         int capacity = _shmCapacity <= int.MaxValue / 2 ? Math.Max(size, _shmCapacity * 2) : size;
-        if (ftruncate(_shmFd, capacity) is not 0)
+        if (WaylandClient.ftruncate(_shmFd, capacity) is not 0)
             return false;
 
-        nint mapped2 = mmap(0, (nuint)capacity, 3, 1, _shmFd, 0);
+        nint mapped2 = WaylandClient.mmap(0, (nuint)capacity, 3, 1, _shmFd, 0);
         if (mapped2 == -1)
             return false;
 
-        _ = munmap(_shmMap, (nuint)_shmCapacity);
+        _ = WaylandClient.munmap(_shmMap, (nuint)_shmCapacity);
         _shmMap = mapped2;
         WaylandClient.wl_proxy_marshal_flags(
             _shmPool,
@@ -826,13 +826,13 @@ public sealed unsafe partial class WaylandWindow : Window
 
         if (_shmMap is not 0)
         {
-            _ = munmap(_shmMap, (nuint)_shmCapacity);
+            _ = WaylandClient.munmap(_shmMap, (nuint)_shmCapacity);
             _shmMap = 0;
         }
 
         if (_shmFd >= 0)
         {
-            _ = close(_shmFd);
+            _ = WaylandClient.Close(_shmFd);
             _shmFd = -1;
         }
 
@@ -1015,19 +1015,4 @@ public sealed unsafe partial class WaylandWindow : Window
         if (_isVisible && _configured)
             CommitSurface();
     }
-
-    [LibraryImport("libc", EntryPoint = "memfd_create", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial int memfd_create(string name, uint flags);
-
-    [LibraryImport("libc", EntryPoint = "ftruncate")]
-    private static partial int ftruncate(int fd, nint length);
-
-    [LibraryImport("libc", EntryPoint = "mmap")]
-    private static partial nint mmap(nint addr, nuint length, int prot, int flags, int fd, nint offset);
-
-    [LibraryImport("libc", EntryPoint = "munmap")]
-    private static partial int munmap(nint addr, nuint length);
-
-    [LibraryImport("libc", EntryPoint = "close")]
-    private static partial int close(int fd);
 }

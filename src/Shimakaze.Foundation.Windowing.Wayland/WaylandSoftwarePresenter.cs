@@ -21,7 +21,8 @@ internal sealed unsafe class WaylandSoftwarePresenter : ISoftwareWindowPresenter
 
     private nint _shmPool;
     private nint _shmMap;
-    private int _shmSize;
+    private int _shmFd = -1;
+    private int _shmCapacity;
     private int _bufferWidth;
     private int _bufferHeight;
     private nint _buffer0;
@@ -95,7 +96,7 @@ internal sealed unsafe class WaylandSoftwarePresenter : ISoftwareWindowPresenter
             return;
 
         _disposed = true;
-        DestroyShmBuffers();
+        DestroyShmResources();
 
         if (_display is not 0)
             _ = WaylandClient.wl_display_flush(_display);
@@ -112,49 +113,18 @@ internal sealed unsafe class WaylandSoftwarePresenter : ISoftwareWindowPresenter
             return true;
         }
 
-        DestroyShmBuffers();
-
         int stride = width * 4;
         int frameBytes = stride * height;
         int totalBytes = frameBytes * 2;
 
-        int fd = WaylandClient.memfd_create("shimakaze_cpu", 0);
-        if (fd < 0)
+        if (!EnsureShmPool(totalBytes))
             return false;
 
-        if (WaylandClient.ftruncate(fd, totalBytes) is not 0)
-        {
-            _ = WaylandClient.Close(fd);
-            return false;
-        }
+        DestroyBuffersOnly();
 
-        nint mapped = WaylandClient.mmap(0, (nuint)totalBytes, ProtReadWrite, MapShared, fd, 0);
-        if (mapped == -1)
-        {
-            _ = WaylandClient.Close(fd);
-            return false;
-        }
-
-        nint pool = WaylandClient.wl_proxy_marshal_flags(
-            _shm,
-            0,
-            WaylandInterfaces.WlShmPool,
-            WaylandClient.wl_proxy_get_version(_shm),
-            0,
-            0,
-            fd,
-            (uint)totalBytes);
-        _ = WaylandClient.Close(fd);
-
-        if (pool is 0)
-        {
-            _ = WaylandClient.munmap(mapped, (nuint)totalBytes);
-            return false;
-        }
-
-        uint poolVersion = WaylandClient.wl_proxy_get_version(pool);
+        uint poolVersion = WaylandClient.wl_proxy_get_version(_shmPool);
         nint buffer0 = WaylandClient.wl_proxy_marshal_flags(
-            pool,
+            _shmPool,
             0,
             WaylandInterfaces.WlBuffer,
             poolVersion,
@@ -166,7 +136,7 @@ internal sealed unsafe class WaylandSoftwarePresenter : ISoftwareWindowPresenter
             stride,
             WlShmFormatArgb8888);
         nint buffer1 = WaylandClient.wl_proxy_marshal_flags(
-            pool,
+            _shmPool,
             0,
             WaylandInterfaces.WlBuffer,
             poolVersion,
@@ -186,14 +156,9 @@ internal sealed unsafe class WaylandSoftwarePresenter : ISoftwareWindowPresenter
             if (buffer1 is not 0)
                 _ = WaylandClient.wl_proxy_marshal_flags(buffer1, 0, null, WaylandClient.wl_proxy_get_version(buffer1), WaylandClient.WlMarshalFlagDestroy);
 
-            _ = WaylandClient.wl_proxy_marshal_flags(pool, 1, null, poolVersion, WaylandClient.WlMarshalFlagDestroy);
-            _ = WaylandClient.munmap(mapped, (nuint)totalBytes);
             return false;
         }
 
-        _shmPool = pool;
-        _shmMap = mapped;
-        _shmSize = totalBytes;
         _buffer0 = buffer0;
         _buffer1 = buffer1;
         _bufferWidth = width;
@@ -202,7 +167,79 @@ internal sealed unsafe class WaylandSoftwarePresenter : ISoftwareWindowPresenter
         return true;
     }
 
-    private void DestroyShmBuffers()
+    private bool EnsureShmPool(int size)
+    {
+        if (_shmPool is 0)
+        {
+            int fd = WaylandClient.memfd_create("shimakaze_cpu", 0);
+            if (fd < 0)
+                return false;
+
+            if (WaylandClient.ftruncate(fd, size) is not 0)
+            {
+                _ = WaylandClient.Close(fd);
+                return false;
+            }
+
+            nint mapped = WaylandClient.mmap(0, (nuint)size, ProtReadWrite, MapShared, fd, 0);
+            if (mapped == -1)
+            {
+                _ = WaylandClient.Close(fd);
+                return false;
+            }
+
+            nint pool = WaylandClient.wl_proxy_marshal_flags(
+                _shm,
+                0,
+                WaylandInterfaces.WlShmPool,
+                WaylandClient.wl_proxy_get_version(_shm),
+                0,
+                0,
+                fd,
+                size);
+
+            if (pool is 0)
+            {
+                _ = WaylandClient.munmap(mapped, (nuint)size);
+                _ = WaylandClient.Close(fd);
+                return false;
+            }
+
+            _shmFd = fd;
+            _shmMap = mapped;
+            _shmCapacity = size;
+            _shmPool = pool;
+            return true;
+        }
+
+        if (size <= _shmCapacity)
+            return true;
+
+        // 按约 2 倍容量增长，拖动缩放窗口时避免每帧重新创建 memfd 与共享内存池。
+        int capacity = _shmCapacity <= int.MaxValue / 2
+            ? Math.Max(size, _shmCapacity * 2)
+            : size;
+        if (WaylandClient.ftruncate(_shmFd, capacity) is not 0)
+            return false;
+
+        nint mapped2 = WaylandClient.mmap(0, (nuint)capacity, ProtReadWrite, MapShared, _shmFd, 0);
+        if (mapped2 == -1)
+            return false;
+
+        _ = WaylandClient.munmap(_shmMap, (nuint)_shmCapacity);
+        _shmMap = mapped2;
+        _ = WaylandClient.wl_proxy_marshal_flags(
+            _shmPool,
+            2,
+            null,
+            WaylandClient.wl_proxy_get_version(_shmPool),
+            0,
+            capacity);
+        _shmCapacity = capacity;
+        return true;
+    }
+
+    private void DestroyBuffersOnly()
     {
         if (_buffer0 is not 0)
         {
@@ -216,6 +253,14 @@ internal sealed unsafe class WaylandSoftwarePresenter : ISoftwareWindowPresenter
             _buffer1 = 0;
         }
 
+        _bufferWidth = 0;
+        _bufferHeight = 0;
+    }
+
+    private void DestroyShmResources()
+    {
+        DestroyBuffersOnly();
+
         if (_shmPool is not 0)
         {
             _ = WaylandClient.wl_proxy_marshal_flags(_shmPool, 1, null, WaylandClient.wl_proxy_get_version(_shmPool), WaylandClient.WlMarshalFlagDestroy);
@@ -224,12 +269,16 @@ internal sealed unsafe class WaylandSoftwarePresenter : ISoftwareWindowPresenter
 
         if (_shmMap is not 0)
         {
-            _ = WaylandClient.munmap(_shmMap, (nuint)_shmSize);
+            _ = WaylandClient.munmap(_shmMap, (nuint)_shmCapacity);
             _shmMap = 0;
-            _shmSize = 0;
         }
 
-        _bufferWidth = 0;
-        _bufferHeight = 0;
+        if (_shmFd >= 0)
+        {
+            _ = WaylandClient.Close(_shmFd);
+            _shmFd = -1;
+        }
+
+        _shmCapacity = 0;
     }
 }
