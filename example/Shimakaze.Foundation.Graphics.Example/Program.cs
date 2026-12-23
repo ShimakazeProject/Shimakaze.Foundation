@@ -24,7 +24,7 @@ Application.Initialize(preferredBackend);
 
 using var app = Application.Create();
 using var window = app.CreateWindow();
-window.Title = "Shimakaze.Foundation.Graphics - Dawn + SkiaSharp MVP";
+window.Title = "Shimakaze.Foundation.Graphics - SkiaSharp MVP";
 window.Size = new(960, 640);
 window.MinSize = new(320, 240);
 window.Show();
@@ -293,9 +293,7 @@ Thread renderThread = new(() =>
                 canvas.DrawText(metricsBlob, 30f, 92f, fillPaint);
 
             var requestedMode = surface.PresentMode;
-            var actualMode = surface is DawnWindowSurface dawnSurface
-                ? dawnSurface.ActualPresentMode
-                : GraphicsPresentMode.Immediate;
+            var actualMode = surface.ActualPresentMode;
             string modeLabel = requestedMode == actualMode
                 ? $"{requestedMode}"
                 : $"{requestedMode} (实际: {actualMode})";
