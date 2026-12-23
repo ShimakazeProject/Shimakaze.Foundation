@@ -9,7 +9,7 @@ namespace Shimakaze.Foundation.Windowing.Cocoa;
 /// 使用 CoreGraphics 与 QuartzCore <c>CALayer.contents</c> 将 BGRA8888 像素缓冲区提交到 Cocoa 窗口的软件呈现器。
 /// </summary>
 [SupportedOSPlatform("macos")]
-internal sealed unsafe class CocoaSoftwarePresenter : ISoftwareWindowPresenter
+internal sealed class CocoaSoftwarePresenter : ISoftwareWindowPresenter
 {
     private const uint BitmapInfoBgraPremul = 0x2000u | 2u; // kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst
 
@@ -52,7 +52,7 @@ internal sealed unsafe class CocoaSoftwarePresenter : ISoftwareWindowPresenter
 
         using AutoReleasePool pool = new();
         nint context = AppKit.CGBitmapContextCreate(
-            (void*)pixels,
+            pixels,
             (nuint)width,
             (nuint)height,
             8,
