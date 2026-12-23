@@ -5,6 +5,7 @@ namespace Shimakaze.Foundation.Windowing.Wayland.Native;
 internal static unsafe partial class WaylandClient
 {
     private const string WaylandLib = "libwayland-client.so.0";
+    private const string CLib = "libc";
     public const uint WlMarshalFlagDestroy = 1 << 0;
 
     [LibraryImport(WaylandLib, StringMarshalling = StringMarshalling.Utf8)]
@@ -108,20 +109,32 @@ internal static unsafe partial class WaylandClient
         public short Revents;
     }
 
-    [LibraryImport("libc", EntryPoint = "poll", SetLastError = true)]
+    [LibraryImport(CLib, EntryPoint = "poll", SetLastError = true)]
     internal static partial int Poll(PollFd* fds, nuint nfds, int timeout);
 
-    [LibraryImport("libc", EntryPoint = "eventfd", SetLastError = true)]
+    [LibraryImport(CLib, EntryPoint = "eventfd", SetLastError = true)]
     internal static partial int EventFd(uint initval, int flags);
 
-    [LibraryImport("libc", EntryPoint = "read", SetLastError = true)]
+    [LibraryImport(CLib, EntryPoint = "read", SetLastError = true)]
     internal static partial nint Read(int fd, void* buf, nuint count);
 
-    [LibraryImport("libc", EntryPoint = "write", SetLastError = true)]
+    [LibraryImport(CLib, EntryPoint = "write", SetLastError = true)]
     internal static partial nint Write(int fd, void* buf, nuint count);
 
-    [LibraryImport("libc", EntryPoint = "close", SetLastError = true)]
+    [LibraryImport(CLib, EntryPoint = "close", SetLastError = true)]
     internal static partial int Close(int fd);
+
+    [LibraryImport(CLib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int memfd_create(string name, uint flags);
+
+    [LibraryImport(CLib)]
+    internal static partial int ftruncate(int fd, nint length);
+
+    [LibraryImport(CLib)]
+    internal static partial nint mmap(nint addr, nuint length, int prot, int flags, int fd, nint offset);
+
+    [LibraryImport(CLib)]
+    internal static partial int munmap(nint addr, nuint length);
 
     internal static bool IsAvailable()
     {

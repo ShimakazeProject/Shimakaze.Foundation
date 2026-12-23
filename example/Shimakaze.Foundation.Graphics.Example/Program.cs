@@ -29,7 +29,7 @@ window.Size = new(960, 640);
 window.MinSize = new(320, 240);
 window.Show();
 
-using var surface = window.CreateDawnSurface(new()
+using var surface = window.CreateGraphicsSurface(new()
 {
     PresentMode = GraphicsPresentMode.Fifo,
 });
@@ -89,7 +89,13 @@ Thread renderThread = new(() =>
     using SKPaint strokePaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke };
     using SKPaint imagePaint = new() { IsAntialias = false };
 
-    string pipelineMode = surface.IsGraphiteDawnActive ? "Dawn + Skia Graphite" : "Dawn SwapChain + Skia Raster";
+    string pipelineMode = surface switch
+    {
+        DawnWindowSurface { IsGraphiteDawnActive: true } => "Dawn + Skia Graphite",
+        DawnWindowSurface => "Dawn SwapChain + Skia Raster",
+        CpuWindowSurface => "CPU Software + Skia Raster",
+        _ => "Skia",
+    };
     using var titleBlob = ShapeToBlob(textShaper, "Shimakaze.Foundation.Graphics MVP", titleFont);
     using var backendBlob = ShapeToBlob(textShaper, $"Backend: {surface.BackendKind} ({pipelineMode})", bodyFont);
     using var hintBlob = ShapeToBlob(textShaper, "移动/点击鼠标交互 · F1 切换60帧锁 · F2 切换呈现模式 · Esc 退出", bodyFont);
@@ -287,7 +293,9 @@ Thread renderThread = new(() =>
                 canvas.DrawText(metricsBlob, 30f, 92f, fillPaint);
 
             var requestedMode = surface.PresentMode;
-            var actualMode = surface.ActualPresentMode;
+            var actualMode = surface is DawnWindowSurface dawnSurface
+                ? dawnSurface.ActualPresentMode
+                : GraphicsPresentMode.Immediate;
             string modeLabel = requestedMode == actualMode
                 ? $"{requestedMode}"
                 : $"{requestedMode} (实际: {actualMode})";

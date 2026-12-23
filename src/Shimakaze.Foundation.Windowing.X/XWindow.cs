@@ -159,6 +159,10 @@ public sealed unsafe class XWindow : Window
     public override IWindowNativeHandle NativeHandle => new X11NativeHandle(_app.Display, (nint)_window, _screen);
 
     /// <inheritdoc />
+    public override ISoftwareWindowPresenter CreateSoftwarePresenter()
+        => new XSoftwarePresenter(_window, _screen);
+
+    /// <inheritdoc />
     public override bool IsBorderless
     {
         get => _isBorderless;

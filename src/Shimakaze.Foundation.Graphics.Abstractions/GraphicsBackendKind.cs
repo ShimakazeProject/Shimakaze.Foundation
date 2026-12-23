@@ -11,7 +11,12 @@ public enum GraphicsBackendKind : byte
     Unknown = 0,
 
     /// <summary>
+    /// CPU 软件光栅渲染后端。
+    /// </summary>
+    Cpu = 1,
+
+    /// <summary>
     /// Google Dawn（WebGPU 原生实现）后端。
     /// </summary>
-    Dawn = 1,
+    Dawn = 2,
 }

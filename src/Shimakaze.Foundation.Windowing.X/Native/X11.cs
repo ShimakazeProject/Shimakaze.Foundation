@@ -293,4 +293,57 @@ internal static unsafe partial class X11
 
     [LibraryImport(XrandrLib)]
     internal static partial void XRRFreeMonitors(XRRMonitorInfo* monitors);
+
+    internal const int ZPixmap = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct XImageHeader
+    {
+        public int Width;
+        public int Height;
+        public int XOffset;
+        public int Format;
+        public nint Data;
+    }
+
+    [LibraryImport(X11Lib)]
+    internal static partial nint XDefaultVisual(nint display, int screenNumber);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XDefaultDepth(nint display, int screenNumber);
+
+    [LibraryImport(X11Lib)]
+    internal static partial nint XCreateGC(nint display, nuint drawable, nuint valueMask, nint values);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XFreeGC(nint display, nint gc);
+
+    [LibraryImport(X11Lib)]
+    internal static partial XImageHeader* XCreateImage(
+        nint display,
+        nint visual,
+        uint depth,
+        int format,
+        int offset,
+        byte* data,
+        uint width,
+        uint height,
+        int bitmapPad,
+        int bytesPerLine);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XPutImage(
+        nint display,
+        nuint drawable,
+        nint gc,
+        XImageHeader* image,
+        int srcX,
+        int srcY,
+        int destX,
+        int destY,
+        uint width,
+        uint height);
+
+    [LibraryImport(X11Lib)]
+    internal static partial int XDestroyImage(XImageHeader* image);
 }

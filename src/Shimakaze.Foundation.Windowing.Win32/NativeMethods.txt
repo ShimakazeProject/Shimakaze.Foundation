@@ -157,3 +157,6 @@ GetDpiForWindow
 GetClientRect
 AdjustWindowRectExForDpi
 AdjustWindowRectEx
+GetDC
+ReleaseDC
+SetDIBitsToDevice

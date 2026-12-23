@@ -16,6 +16,13 @@ public abstract class Window : IDisposable
     public abstract IWindowNativeHandle NativeHandle { get; }
 
     /// <summary>
+    /// 为当前窗口创建基于原生窗口接口的软件像素呈现器，用于 CPU 光栅渲染输出。
+    /// </summary>
+    /// <returns>绑定到当前窗口的 <see cref="ISoftwareWindowPresenter"/> 实例。</returns>
+    public virtual ISoftwareWindowPresenter CreateSoftwarePresenter()
+        => throw new PlatformNotSupportedException($"当前窗口后端 {NativeHandle.BackendKind} 不支持软件像素呈现。");
+
+    /// <summary>
     /// 获取或设置窗口标题。
     /// </summary>
     public abstract string Title { get; set; }

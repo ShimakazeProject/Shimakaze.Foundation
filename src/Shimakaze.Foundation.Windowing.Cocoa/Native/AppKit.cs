@@ -68,6 +68,31 @@ internal static partial class AppKit
     [LibraryImport(CoreGraphicsFramework)]
     internal static partial int CGAssociateMouseAndMouseCursorPosition(int connected);
 
+    [LibraryImport(CoreGraphicsFramework)]
+    internal static partial nint CGColorSpaceCreateDeviceRGB();
+
+    [LibraryImport(CoreGraphicsFramework)]
+    internal static partial void CGColorSpaceRelease(nint space);
+
+    [LibraryImport(CoreGraphicsFramework)]
+    internal static partial nint CGBitmapContextCreate(
+        nint data,
+        nuint width,
+        nuint height,
+        nuint bitsPerComponent,
+        nuint bytesPerRow,
+        nint space,
+        uint bitmapInfo);
+
+    [LibraryImport(CoreGraphicsFramework)]
+    internal static partial nint CGBitmapContextCreateImage(nint context);
+
+    [LibraryImport(CoreGraphicsFramework)]
+    internal static partial void CGContextRelease(nint context);
+
+    [LibraryImport(CoreGraphicsFramework)]
+    internal static partial void CGImageRelease(nint image);
+
     [LibraryImport(CoreVideoFramework)]
     internal static partial int CVDisplayLinkCreateWithCGDisplay(uint displayId, out nint displayLinkOut);
 

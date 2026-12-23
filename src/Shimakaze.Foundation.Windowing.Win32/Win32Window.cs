@@ -117,6 +117,10 @@ public sealed unsafe partial class Win32Window : Window
     public override IWindowNativeHandle NativeHandle => new Win32NativeHandle((nint)_hwnd.Value, (nint)_app.Instance.Value);
 
     /// <inheritdoc />
+    public override ISoftwareWindowPresenter CreateSoftwarePresenter()
+        => new Win32SoftwarePresenter(_hwnd);
+
+    /// <inheritdoc />
     public override bool IsBorderless
     {
         get => _isBorderless;

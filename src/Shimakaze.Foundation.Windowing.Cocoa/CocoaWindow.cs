@@ -112,6 +112,10 @@ public sealed partial class CocoaWindow : Window
     public override IWindowNativeHandle NativeHandle => new CocoaNativeHandle(_handle, _view, _metalLayer);
 
     /// <inheritdoc />
+    public override ISoftwareWindowPresenter CreateSoftwarePresenter()
+        => new CocoaSoftwarePresenter(_view, _metalLayer);
+
+    /// <inheritdoc />
     public override WindowCapabilities Capabilities =>
         WindowCapabilities.Location
         | WindowCapabilities.Opacity

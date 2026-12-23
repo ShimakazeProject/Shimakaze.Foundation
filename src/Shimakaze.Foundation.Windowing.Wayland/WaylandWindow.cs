@@ -161,6 +161,13 @@ public sealed unsafe partial class WaylandWindow : Window
     }
 
     /// <inheritdoc />
+    public override ISoftwareWindowPresenter CreateSoftwarePresenter()
+    {
+        _hasExternalSurface = true;
+        return new WaylandSoftwarePresenter(_app.Display, _app.Shm, _surface);
+    }
+
+    /// <inheritdoc />
     public override string Title
     {
         get => _title;
