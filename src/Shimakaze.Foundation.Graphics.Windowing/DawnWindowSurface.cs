@@ -100,6 +100,11 @@ public sealed class DawnWindowSurface : IGraphicsSurface
     /// <param name="window">目标窗口。</param>
     /// <param name="options">可选的图形表面配置选项。</param>
     public DawnWindowSurface(Window window, GraphicsSurfaceOptions? options = null)
+        : this(window, options, rejectSoftwareAdapter: false)
+    {
+    }
+
+    internal DawnWindowSurface(Window window, GraphicsSurfaceOptions? options, bool rejectSoftwareAdapter)
     {
         _window = window;
         var effectiveOptions = options ?? new GraphicsSurfaceOptions();
@@ -115,6 +120,14 @@ public sealed class DawnWindowSurface : IGraphicsSurface
             {
                 CompatibleSurface = _surface,
             }) ?? throw new InvalidOperationException("无法为目标窗口请求兼容的 Dawn GPU 适配器。");
+
+            var adapterInfo = _adapter.GetInfo();
+            IsSoftwareAdapter = adapterInfo.AdapterType is AdapterType.CPU;
+            if (rejectSoftwareAdapter
+                && IsSoftwareAdapter)
+            {
+                throw new InvalidOperationException("当前 Dawn 仅检测到 CPU 软件模拟适配器，已放弃创建以避免双重软件渲染。");
+            }
 
             _device = _adapter.RequestDeviceSync()
                 ?? throw new InvalidOperationException("无法创建 Dawn GPU 设备。");
@@ -240,6 +253,11 @@ public sealed class DawnWindowSurface : IGraphicsSurface
     /// 获取一个值，指示当前表面是否正在直接使用 Skia Graphite Dawn 渲染管线。
     /// </summary>
     public bool IsGraphiteDawnActive => _graphiteRecorder is not null;
+
+    /// <summary>
+    /// 获取一个值，指示当前 Dawn 适配器是否为软件（CPU 模拟）适配器。
+    /// </summary>
+    public bool IsSoftwareAdapter { get; }
 
     /// <inheritdoc />
     public void Resize(int width, int height)

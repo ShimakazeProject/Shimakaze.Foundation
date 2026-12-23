@@ -59,7 +59,7 @@ public static class WindowGraphicsExtensions
 
         try
         {
-            return window.CreateDawnSurface(options);
+            return new DawnWindowSurface(window, options, rejectSoftwareAdapter: true);
         }
         catch (Exception ex) when (IsGpuFallbackException(ex))
         {
