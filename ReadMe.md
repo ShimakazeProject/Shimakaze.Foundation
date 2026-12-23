@@ -100,8 +100,8 @@ dotnet format --severity info --verify-no-changes -v:normal
 
 ## 鸣谢
 
-特别感谢 **Hayama Umi（[@shby0527](https://github.com/shby0527)）** 提供代码并在真实 Linux 环境下测试 Wayland 与 X（XWayland）。
-特别感谢 **Prixii（[@Prixii](https://github.com/Prixii)）** 在真实 macOS 环境下测试 Cocoa。
+- 特别感谢 **Hayama Umi（[@shby0527](https://github.com/shby0527)）** 提供代码并在真实 Linux 环境下测试 Wayland 与 X（XWayland）。
+- 特别感谢 **Prixii（[@Prixii](https://github.com/Prixii)）** 在真实 macOS 环境下测试 Cocoa。
 
 ## 许可证
 
