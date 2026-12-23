@@ -41,8 +41,9 @@ public static class WindowGraphicsExtensions
     /// 为指定窗口创建默认的跨平台图形渲染表面。
     /// </summary>
     /// <remarks>
-    /// 默认优先使用 Google Dawn（GPU）后端；当环境变量 <see cref="ForceCpuEnvironmentVariable"/> 的值为 <c>"1"</c> 时强制使用 CPU 后端；
-    /// 当 GPU 或 Dawn 后端不可用时自动回退到 CPU 软件光栅渲染。
+    /// 默认优先使用 Google Dawn（GPU）后端；当环境变量 <see cref="ForceCpuEnvironmentVariable"/> 的值为 <c>"1"</c>
+    /// 或 <see cref="GraphicsSurfaceOptions.PreferredBackend"/> 指定为 <see cref="GraphicsBackendKind.Cpu"/> 时直接使用 CPU 后端；
+    /// 当允许回退且 GPU 或 Dawn 后端不可用时自动回退到 CPU 软件光栅渲染。
     /// </remarks>
     /// <param name="window">目标窗口。</param>
     /// <param name="options">可选的表面配置选项。</param>
@@ -51,21 +52,31 @@ public static class WindowGraphicsExtensions
         this Window window,
         GraphicsSurfaceOptions? options = null)
     {
+        var effectiveOptions = options ?? new GraphicsSurfaceOptions();
         if (IsCpuForcedByEnvironment())
         {
             Debug.WriteLine("CPU rendering forced by environment variable.");
-            return window.CreateCpuSurface(options);
+            return window.CreateCpuSurface(effectiveOptions);
         }
+
+        if (effectiveOptions.PreferredBackend is GraphicsBackendKind.Cpu)
+        {
+            Debug.WriteLine("CPU rendering selected via GraphicsSurfaceOptions.PreferredBackend.");
+            return window.CreateCpuSurface(effectiveOptions);
+        }
+
+        if (!effectiveOptions.AllowCpuFallback)
+            return window.CreateDawnSurface(effectiveOptions);
 
         try
         {
-            return new DawnWindowSurface(window, options, rejectSoftwareAdapter: true);
+            return new DawnWindowSurface(window, effectiveOptions, rejectSoftwareAdapter: true);
         }
         catch (Exception ex) when (IsGpuFallbackException(ex))
         {
             Debug.WriteLine("Falling back to CPU rendering due to GPU exception.");
             Debug.WriteLine(ex);
-            return window.CreateCpuSurface(options);
+            return window.CreateCpuSurface(effectiveOptions);
         }
     }
 

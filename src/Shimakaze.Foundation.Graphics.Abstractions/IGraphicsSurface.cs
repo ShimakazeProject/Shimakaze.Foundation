@@ -28,6 +28,11 @@ public interface IGraphicsSurface : IDisposable
     GraphicsPresentMode PresentMode { get; set; }
 
     /// <summary>
+    /// 获取当前后端实际生效的帧呈现模式。
+    /// </summary>
+    GraphicsPresentMode ActualPresentMode { get; }
+
+    /// <summary>
     /// 将图形表面调整为指定的物理像素尺寸。
     /// </summary>
     /// <param name="width">目标物理像素宽度。</param>

@@ -82,6 +82,9 @@ public sealed class CpuWindowSurface : IGraphicsSurface
     }
 
     /// <inheritdoc />
+    public GraphicsPresentMode ActualPresentMode => GraphicsPresentMode.Immediate;
+
+    /// <inheritdoc />
     public void Resize(int width, int height)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

@@ -239,9 +239,7 @@ public sealed class DawnWindowSurface : IGraphicsSurface
         }
     }
 
-    /// <summary>
-    /// 获取底层 Dawn 表面实际生效的呈现模式（当请求的模式不受当前驱动支持时可能回退到 <see cref="GraphicsPresentMode.Fifo"/>）。
-    /// </summary>
+    /// <inheritdoc />
     public GraphicsPresentMode ActualPresentMode => ReadPresentMode() switch
     {
         WebGpuSharp.PresentMode.Immediate => GraphicsPresentMode.Immediate,
