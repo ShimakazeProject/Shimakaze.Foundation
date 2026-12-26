@@ -13,6 +13,7 @@ MMDeviceEnumerator
 IMMDeviceEnumerator
 IMMDeviceCollection
 IMMDevice
+IMMNotificationClient
 IAudioClient
 IAudioRenderClient
 IPropertyStore

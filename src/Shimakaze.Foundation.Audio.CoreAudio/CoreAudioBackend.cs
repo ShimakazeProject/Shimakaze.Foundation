@@ -15,6 +15,13 @@ public sealed class CoreAudioBackend : IAudioBackend
     private bool _disposed;
 
     /// <inheritdoc />
+    public event EventHandler<AudioDeviceChangedEventArgs>? DeviceChanged
+    {
+        add { }
+        remove { }
+    }
+
+    /// <inheritdoc />
     public AudioBackendKind BackendKind => AudioBackendKind.CoreAudio;
 
     /// <inheritdoc />

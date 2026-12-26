@@ -1,13 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace Shimakaze.Foundation.Audio.Mixing;
 
 /// <summary>
-/// 表示 <see cref="AudioMixer"/> 中的单路可控音轨，支持线程安全的音量、静音、左右声像（Pan）与自定义声道路由。
+/// 表示 <see cref="AudioMixer"/> 中的单路可控音轨，支持线程安全的音量、静音、左右声像（Pan）、声道路由与音轨级 DSP 效果器。
 /// </summary>
 public sealed class AudioMixerTrack
 {
+    private readonly Lock _effectsLock = new();
+    private readonly List<IAudioEffect> _effects = [];
     private bool _isStopped;
     private AudioChannelRoute? _route;
 
@@ -18,7 +21,7 @@ public sealed class AudioMixerTrack
     }
 
     /// <summary>
-    /// 获取该音轨绑定的底层 PCM 数据源。
+    /// 获取该音轨绑定的底层 PCM 数据源（若采样率与混音器不同，可能已自动包装重采样器）。
     /// </summary>
     public IAudioSource Source { get; }
 
@@ -64,9 +67,46 @@ public sealed class AudioMixerTrack
     public bool IsStopped => Volatile.Read(ref _isStopped);
 
     /// <summary>
+    /// 为当前音轨追加一个 DSP 效果器。
+    /// </summary>
+    public void AddEffect(IAudioEffect effect)
+    {
+        using (_effectsLock.EnterScope())
+            _effects.Add(effect);
+    }
+
+    /// <summary>
+    /// 移除当前音轨上的指定 DSP 效果器。
+    /// </summary>
+    public bool RemoveEffect(IAudioEffect effect)
+    {
+        using (_effectsLock.EnterScope())
+            return _effects.Remove(effect);
+    }
+
+    /// <summary>
     /// 停止该音轨并从混音器中移除。
     /// </summary>
     public void Stop() => Volatile.Write(ref _isStopped, true);
 
     internal void MarkFinished() => Volatile.Write(ref _isStopped, true);
+
+    internal void ProcessEffects(Span<float> buffer, AudioFormat format)
+    {
+        IAudioEffect[]? snapshot = null;
+        using (_effectsLock.EnterScope())
+        {
+            if (_effects.Count > 0)
+                snapshot = [.. _effects];
+        }
+
+        if (snapshot is null)
+            return;
+
+        foreach (var effect in snapshot)
+        {
+            if (effect.IsEnabled)
+                effect.Process(buffer, format);
+        }
+    }
 }

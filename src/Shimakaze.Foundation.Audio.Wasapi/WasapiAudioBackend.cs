@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Threading;
 
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -19,7 +21,36 @@ public sealed unsafe class WasapiAudioBackend : IAudioBackend
 {
     private const uint RpcEChangedMode = 0x80010106;
     private static readonly Guid KsDataFormatSubtypeIeeeFloat = new(0x00000003, 0x0000, 0x0010, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71);
+
+    private readonly Lock _notificationLock = new();
+    private IMMDeviceEnumerator* _notificationEnumerator;
+    private IMMNotificationClient* _notificationClientPtr;
+    private WasapiDeviceNotificationClient? _notificationClient;
+    private EventHandler<AudioDeviceChangedEventArgs>? _deviceChanged;
     private bool _disposed;
+
+    /// <inheritdoc />
+    public event EventHandler<AudioDeviceChangedEventArgs>? DeviceChanged
+    {
+        add
+        {
+            using (_notificationLock.EnterScope())
+            {
+                _deviceChanged += value;
+                if (OperatingSystem.IsWindowsVersionAtLeast(6, 0, 6000) && _notificationEnumerator is null)
+                    EnsureNotificationRegistered();
+            }
+        }
+        remove
+        {
+            using (_notificationLock.EnterScope())
+            {
+                _deviceChanged -= value;
+                if (_deviceChanged is null && OperatingSystem.IsWindowsVersionAtLeast(6, 0, 6000))
+                    UnregisterNotification();
+            }
+        }
+    }
 
     /// <inheritdoc />
     public AudioBackendKind BackendKind => AudioBackendKind.Wasapi;
@@ -58,7 +89,68 @@ public sealed unsafe class WasapiAudioBackend : IAudioBackend
     }
 
     /// <inheritdoc />
-    public void Dispose() => _disposed = true;
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        using (_notificationLock.EnterScope())
+        {
+            _deviceChanged = null;
+            if (OperatingSystem.IsWindowsVersionAtLeast(6, 0, 6000))
+                UnregisterNotification();
+        }
+    }
+
+    [SupportedOSPlatform("windows6.0.6000")]
+    private void EnsureNotificationRegistered()
+    {
+        if (_disposed || _notificationEnumerator is not null)
+            return;
+
+        using ComScope comScope = new();
+        var enumerator = CreateDeviceEnumerator();
+        if (enumerator is null)
+            return;
+
+        WasapiDeviceNotificationClient client = new(args => _deviceChanged?.Invoke(this, args));
+        nint comPtr = WasapiDeviceNotificationClient.NotificationComWrappers.Instance
+            .GetOrCreateComInterfaceForObject(client, CreateComInterfaceFlags.None);
+        var clientPtr = (IMMNotificationClient*)comPtr;
+
+        if (enumerator->RegisterEndpointNotificationCallback(clientPtr).Failed)
+        {
+            ((IUnknown*)clientPtr)->Release();
+            enumerator->Release();
+            return;
+        }
+
+        _notificationEnumerator = enumerator;
+        _notificationClientPtr = clientPtr;
+        _notificationClient = client;
+    }
+
+    [SupportedOSPlatform("windows6.0.6000")]
+    private void UnregisterNotification()
+    {
+        if (_notificationEnumerator is not null && _notificationClientPtr is not null)
+            _ = _notificationEnumerator->UnregisterEndpointNotificationCallback(_notificationClientPtr);
+
+        if (_notificationClientPtr is not null)
+        {
+            ((IUnknown*)_notificationClientPtr)->Release();
+            _notificationClientPtr = null;
+        }
+
+        if (_notificationEnumerator is not null)
+        {
+            _notificationEnumerator->Release();
+            _notificationEnumerator = null;
+        }
+
+        _notificationClient = null;
+    }
 
     [SupportedOSPlatform("windows6.0.6000")]
     private static List<AudioDeviceInfo> EnumerateOutputDevicesCore()

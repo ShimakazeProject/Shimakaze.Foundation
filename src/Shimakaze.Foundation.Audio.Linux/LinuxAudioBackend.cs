@@ -24,6 +24,13 @@ public sealed class LinuxAudioBackend(AudioBackendKind preferredKind = AudioBack
 
 
     /// <inheritdoc />
+    public event EventHandler<AudioDeviceChangedEventArgs>? DeviceChanged
+    {
+        add { }
+        remove { }
+    }
+
+    /// <inheritdoc />
     public AudioBackendKind BackendKind => ResolveActiveKind();
 
     /// <inheritdoc />

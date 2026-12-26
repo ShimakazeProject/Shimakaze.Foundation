@@ -59,6 +59,11 @@ public interface IAudioBackend : IDisposable
     bool IsAvailable { get; }
 
     /// <summary>
+    /// 当系统音频输出设备发生接入、移除或默认设备切换时发生。
+    /// </summary>
+    event EventHandler<AudioDeviceChangedEventArgs>? DeviceChanged;
+
+    /// <summary>
     /// 枚举当前系统中所有可用的音频输出设备。
     /// </summary>
     IReadOnlyList<AudioDeviceInfo> EnumerateOutputDevices();

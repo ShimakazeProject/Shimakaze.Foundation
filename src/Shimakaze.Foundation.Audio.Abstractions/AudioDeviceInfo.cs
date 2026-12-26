@@ -16,6 +16,66 @@ public sealed record AudioDeviceInfo(
     AudioBackendKind BackendKind);
 
 /// <summary>
+/// 指定音频输出流的设备共享模式。
+/// </summary>
+public enum AudioShareMode : byte
+{
+    /// <summary>
+    /// 共享模式：与其他应用程序通过系统音频混音器共享设备（推荐默认）。
+    /// </summary>
+    Shared,
+
+    /// <summary>
+    /// 独占模式：绕过系统混音器直接访问硬件以获得更低延迟（需设备支持，且独占期间其他应用无法发声）。
+    /// </summary>
+    Exclusive,
+}
+
+/// <summary>
+/// 指定音频输出设备变更通知的事件类型。
+/// </summary>
+public enum AudioDeviceChangeKind : byte
+{
+    /// <summary>
+    /// 新音频输出设备已接入。
+    /// </summary>
+    Added,
+
+    /// <summary>
+    /// 音频输出设备已移除。
+    /// </summary>
+    Removed,
+
+    /// <summary>
+    /// 系统默认音频输出设备已切换。
+    /// </summary>
+    DefaultChanged,
+
+    /// <summary>
+    /// 设备激活/禁用状态发生变更。
+    /// </summary>
+    StateChanged,
+}
+
+/// <summary>
+/// 为音频设备热插拔与默认设备切换事件提供数据。
+/// </summary>
+/// <param name="kind">设备变更类型。</param>
+/// <param name="deviceId">发生变更的设备唯一标识符。</param>
+public sealed class AudioDeviceChangedEventArgs(AudioDeviceChangeKind kind, string deviceId) : System.EventArgs
+{
+    /// <summary>
+    /// 获取设备变更类型。
+    /// </summary>
+    public AudioDeviceChangeKind Kind { get; } = kind;
+
+    /// <summary>
+    /// 获取发生变更的设备唯一标识符。
+    /// </summary>
+    public string DeviceId { get; } = deviceId;
+}
+
+/// <summary>
 /// 表示打开音频输出流时的配置选项。
 /// </summary>
 public sealed class AudioStreamOptions
@@ -34,4 +94,9 @@ public sealed class AudioStreamOptions
     /// 获取或设置期望的音频缓冲区时长（毫秒），用于权衡延迟与抗抖动稳定性，默认 20 毫秒。
     /// </summary>
     public int BufferDurationMs { get; set; } = 20;
+
+    /// <summary>
+    /// 获取或设置设备共享模式（共享或独占），默认为 <see cref="AudioShareMode.Shared"/>。
+    /// </summary>
+    public AudioShareMode ShareMode { get; set; } = AudioShareMode.Shared;
 }

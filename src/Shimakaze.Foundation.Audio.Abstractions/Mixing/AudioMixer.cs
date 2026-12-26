@@ -5,7 +5,7 @@ using System.Threading;
 namespace Shimakaze.Foundation.Audio.Mixing;
 
 /// <summary>
-/// 轻量级实时多轨音频混音器，支持声道路由矩阵、立体声声像（Pan）、逐输出声道主增益/静音与软限幅。
+/// 轻量级实时多轨音频混音器，支持自动采样率重采样、声道路由矩阵、立体声声像（Pan）、DSP 效果链、逐声道主增益/静音与实时峰值电平表。
 /// </summary>
 /// <remarks>
 /// 可直接将 <see cref="Render"/> 方法作为 <see cref="AudioRenderCallback"/> 传递给 <see cref="IAudioBackend.OpenOutput"/>。
@@ -13,8 +13,11 @@ namespace Shimakaze.Foundation.Audio.Mixing;
 public sealed class AudioMixer
 {
     private readonly Lock _tracksLock = new();
+    private readonly Lock _effectsLock = new();
     private readonly List<AudioMixerTrack> _tracks = [];
+    private readonly List<IAudioEffect> _masterEffects = [];
     private readonly float[] _masterChannelGains;
+    private readonly float[] _masterChannelPeaks;
     private float[] _scratchBuffer = [];
 
     /// <summary>
@@ -25,6 +28,7 @@ public sealed class AudioMixer
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(outputFormat.Channels);
         OutputFormat = outputFormat;
         _masterChannelGains = new float[outputFormat.Channels];
+        _masterChannelPeaks = new float[outputFormat.Channels];
         Array.Fill(_masterChannelGains, 1.0f);
     }
 
@@ -75,11 +79,44 @@ public sealed class AudioMixer
     }
 
     /// <summary>
+    /// 获取指定输出声道的实时平滑峰值电平（范围 <c>0.0</c> 到 <c>1.0</c>），可用于渲染音量电平表（VU Meter）。
+    /// </summary>
+    public float GetMasterChannelPeak(int outputChannel)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(outputChannel);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(outputChannel, _masterChannelPeaks.Length);
+        return Volatile.Read(ref _masterChannelPeaks[outputChannel]);
+    }
+
+    /// <summary>
+    /// 向主输出总线上追加一个 DSP 效果器（按添加顺序依次处理）。
+    /// </summary>
+    public void AddMasterEffect(IAudioEffect effect)
+    {
+        using (_effectsLock.EnterScope())
+            _masterEffects.Add(effect);
+    }
+
+    /// <summary>
+    /// 移除主输出总线上的指定 DSP 效果器。
+    /// </summary>
+    public bool RemoveMasterEffect(IAudioEffect effect)
+    {
+        using (_effectsLock.EnterScope())
+            return _masterEffects.Remove(effect);
+    }
+
+    /// <summary>
     /// 向混音器添加一个音轨并返回可实时调节参数的 <see cref="AudioMixerTrack"/>。
+    /// 若输入源采样率与 <see cref="OutputFormat"/> 不一致，将自动包装 <see cref="ResamplingAudioSource"/>。
     /// </summary>
     public AudioMixerTrack AddSource(IAudioSource source, AudioChannelRoute? route = null)
     {
-        AudioMixerTrack track = new(source, route);
+        var effectiveSource = source.Format.SampleRate != OutputFormat.SampleRate
+            ? new ResamplingAudioSource(source, OutputFormat.SampleRate)
+            : source;
+
+        AudioMixerTrack track = new(effectiveSource, route);
         using (_tracksLock.EnterScope())
             _tracks.Add(track);
 
@@ -122,36 +159,38 @@ public sealed class AudioMixer
             return;
 
         int frameCount = interleavedBuffer.Length / outChannels;
-        AudioMixerTrack[] snapshot;
+        AudioMixerTrack[]? snapshot = null;
         using (_tracksLock.EnterScope())
         {
-            if (_tracks.Count is 0)
-                return;
-
-            snapshot = [.. _tracks];
+            if (_tracks.Count > 0)
+                snapshot = [.. _tracks];
         }
 
-        bool hasStoppedTracks = false;
-        foreach (var track in snapshot)
+        if (snapshot is not null)
         {
-            if (track.IsStopped)
+            bool hasStoppedTracks = false;
+            foreach (var track in snapshot)
             {
-                hasStoppedTracks = true;
-                continue;
+                if (track.IsStopped)
+                {
+                    hasStoppedTracks = true;
+                    continue;
+                }
+
+                MixTrack(track, interleavedBuffer, frameCount, outChannels);
+                if (track.IsStopped)
+                    hasStoppedTracks = true;
             }
 
-            MixTrack(track, interleavedBuffer, frameCount, outChannels);
-            if (track.IsStopped)
-                hasStoppedTracks = true;
+            if (hasStoppedTracks)
+            {
+                using (_tracksLock.EnterScope())
+                    _tracks.RemoveAll(static t => t.IsStopped);
+            }
         }
 
-        if (hasStoppedTracks)
-        {
-            using (_tracksLock.EnterScope())
-                _tracks.RemoveAll(static t => t.IsStopped);
-        }
-
-        ApplyMasterGainsAndClamp(interleavedBuffer, frameCount, outChannels);
+        ProcessMasterEffects(interleavedBuffer, format);
+        ApplyMasterGainsClampAndMeter(interleavedBuffer, frameCount, outChannels);
     }
 
     private void MixTrack(
@@ -178,6 +217,8 @@ public sealed class AudioMixer
         int framesRead = Math.Min(frameCount, samplesRead / inChannels);
         if (framesRead <= 0 || track.IsMuted)
             return;
+
+        track.ProcessEffects(inputSpan[..(framesRead * inChannels)], track.Source.Format);
 
         float trackVolume = track.Volume;
         if (trackVolume <= 0f)
@@ -227,10 +268,32 @@ public sealed class AudioMixer
         }
     }
 
-    private void ApplyMasterGainsAndClamp(Span<float> output, int frameCount, int outChannels)
+    private void ProcessMasterEffects(Span<float> buffer, AudioFormat format)
+    {
+        IAudioEffect[]? snapshot = null;
+        using (_effectsLock.EnterScope())
+        {
+            if (_masterEffects.Count > 0)
+                snapshot = [.. _masterEffects];
+        }
+
+        if (snapshot is null)
+            return;
+
+        foreach (var effect in snapshot)
+        {
+            if (effect.IsEnabled)
+                effect.Process(buffer, format);
+        }
+    }
+
+    private void ApplyMasterGainsClampAndMeter(Span<float> output, int frameCount, int outChannels)
     {
         float masterVolume = MasterVolume;
         int gainCount = _masterChannelGains.Length;
+        var framePeaks = outChannels <= 16
+            ? stackalloc float[outChannels]
+            : new float[outChannels];
 
         for (int frame = 0; frame < frameCount; frame++)
         {
@@ -238,9 +301,21 @@ public sealed class AudioMixer
             for (int ch = 0; ch < outChannels; ch++)
             {
                 float chGain = ch < gainCount ? Volatile.Read(ref _masterChannelGains[ch]) : 1.0f;
-                float sample = output[baseIdx + ch] * masterVolume * chGain;
-                output[baseIdx + ch] = Math.Clamp(sample, -1.0f, 1.0f);
+                float sample = Math.Clamp(output[baseIdx + ch] * masterVolume * chGain, -1.0f, 1.0f);
+                output[baseIdx + ch] = sample;
+
+                float abs = MathF.Abs(sample);
+                if (abs > framePeaks[ch])
+                    framePeaks[ch] = abs;
             }
+        }
+
+        int peakCount = Math.Min(outChannels, _masterChannelPeaks.Length);
+        for (int ch = 0; ch < peakCount; ch++)
+        {
+            float prev = Volatile.Read(ref _masterChannelPeaks[ch]);
+            float next = MathF.Max(framePeaks[ch], prev * 0.82f);
+            Volatile.Write(ref _masterChannelPeaks[ch], next);
         }
     }
 }

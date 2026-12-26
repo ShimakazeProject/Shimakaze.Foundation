@@ -18,6 +18,15 @@ public sealed class AudioEngine : IDisposable
     private AudioEngine(IAudioBackend backend) => _backend = backend;
 
     /// <summary>
+    /// 当系统音频输出设备发生接入、移除或默认设备切换时发生。
+    /// </summary>
+    public event EventHandler<AudioDeviceChangedEventArgs>? DeviceChanged
+    {
+        add => _backend.DeviceChanged += value;
+        remove => _backend.DeviceChanged -= value;
+    }
+
+    /// <summary>
     /// 获取当前激活的底层音频后端类型。
     /// </summary>
     public AudioBackendKind BackendKind => _backend.BackendKind;

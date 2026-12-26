@@ -15,8 +15,11 @@ namespace Shimakaze.Foundation.Audio.Wasapi;
 [SupportedOSPlatform("windows6.0.6000")]
 internal sealed unsafe class WasapiOutputStream : IAudioOutput
 {
+    private const uint AudclntEBufferSizeNotAligned = 0x88890019;
+
     private readonly AudioRenderCallback _callback;
     private readonly int _bufferDurationMs;
+    private readonly AudioShareMode _shareMode;
     private readonly string? _requestedDeviceId;
 
     private Thread? _pumpThread;
@@ -28,6 +31,7 @@ internal sealed unsafe class WasapiOutputStream : IAudioOutput
     {
         _callback = callback;
         _bufferDurationMs = Math.Clamp(options.BufferDurationMs, 10, 200);
+        _shareMode = options.ShareMode;
         _requestedDeviceId = options.DeviceId;
 
         var requestedFormat = options.Format;
@@ -148,19 +152,61 @@ internal sealed unsafe class WasapiOutputStream : IAudioOutput
             audioClient = (IAudioClient*)clientPtr;
 
             var waveFormat = WasapiAudioBackend.BuildFloatWaveFormat(Format);
-            long bufferDuration100Ns = _bufferDurationMs * 10_000L;
-            uint streamFlags =
-                PInvoke.AUDCLNT_STREAMFLAGS_EVENTCALLBACK
-                | PInvoke.AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
-                | PInvoke.AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+            if (_shareMode is AudioShareMode.Exclusive)
+            {
+                long defaultPeriod = 0;
+                long minPeriod = 0;
+                audioClient->GetDevicePeriod(&defaultPeriod, &minPeriod).ThrowOnFailure();
+                long requestedPeriod = Math.Max(minPeriod, _bufferDurationMs * 10_000L);
 
-            audioClient->Initialize(
-                AUDCLNT_SHAREMODE.AUDCLNT_SHAREMODE_SHARED,
-                streamFlags,
-                bufferDuration100Ns,
-                0,
-                &waveFormat.Format,
-                null).ThrowOnFailure();
+                var initHr = audioClient->Initialize(
+                    AUDCLNT_SHAREMODE.AUDCLNT_SHAREMODE_EXCLUSIVE,
+                    PInvoke.AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                    requestedPeriod,
+                    requestedPeriod,
+                    &waveFormat.Format,
+                    null);
+
+                if (unchecked((uint)initHr.Value) == AudclntEBufferSizeNotAligned)
+                {
+                    uint alignedFrames = 0;
+                    audioClient->GetBufferSize(&alignedFrames).ThrowOnFailure();
+                    long alignedDuration = (long)Math.Round(10_000_000.0 * alignedFrames / Format.SampleRate);
+
+                    audioClient->Release();
+                    audioClient = null;
+                    device->Activate(&clientIid, CLSCTX.CLSCTX_ALL, null, &clientPtr).ThrowOnFailure();
+                    audioClient = (IAudioClient*)clientPtr;
+
+                    audioClient->Initialize(
+                        AUDCLNT_SHAREMODE.AUDCLNT_SHAREMODE_EXCLUSIVE,
+                        PInvoke.AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                        alignedDuration,
+                        alignedDuration,
+                        &waveFormat.Format,
+                        null).ThrowOnFailure();
+                }
+                else
+                {
+                    initHr.ThrowOnFailure();
+                }
+            }
+            else
+            {
+                long bufferDuration100Ns = _bufferDurationMs * 10_000L;
+                uint streamFlags =
+                    PInvoke.AUDCLNT_STREAMFLAGS_EVENTCALLBACK
+                    | PInvoke.AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+                    | PInvoke.AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+
+                audioClient->Initialize(
+                    AUDCLNT_SHAREMODE.AUDCLNT_SHAREMODE_SHARED,
+                    streamFlags,
+                    bufferDuration100Ns,
+                    0,
+                    &waveFormat.Format,
+                    null).ThrowOnFailure();
+            }
 
             bufferReadyEvent = PInvoke.CreateEvent(null, (BOOL)false, (BOOL)false, default(PCWSTR));
             if (bufferReadyEvent.IsNull)
