@@ -166,8 +166,10 @@ public abstract class ShimakazeObject
         BindingPriority priority)
     {
         FoundationPropertyChangedEventArgs args = new(property, oldValue, newValue, priority);
-        OnPropertyChanged(args);
+        // 先通知 PropertyChanged（确保 TwoWay / OneWayToSource 绑定已将新值回写到源对象），
+        // 再调用 OnPropertyChanged 触发控件级业务事件（如 Toggled、Checked、ValueChanged 等）。
         PropertyChanged?.Invoke(this, args);
+        OnPropertyChanged(args);
 
         if (property.Inherits && _inheritanceChildren.Count > 0)
         {
