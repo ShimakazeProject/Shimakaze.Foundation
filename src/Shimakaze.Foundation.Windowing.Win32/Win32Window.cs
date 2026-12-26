@@ -64,6 +64,7 @@ public sealed unsafe partial class Win32Window : Window
     private HCURSOR _customCursor;
     private Win32TsfManager? _tsfManager;
     private bool _isImeEnabled = true;
+    private char _pendingHighSurrogate;
 
     /// <summary>
     /// 初始化 <see cref="Win32Window"/> 类的新实例并创建底层 Win32 窗口。
@@ -785,6 +786,7 @@ public sealed unsafe partial class Win32Window : Window
                 return default;
 
             case PInvoke.WM_KILLFOCUS:
+                _pendingHighSurrogate = '\0';
                 OnLostFocus(EventArgs.Empty);
                 _tsfManager?.OnKillFocus();
                 return default;
@@ -901,12 +903,12 @@ public sealed unsafe partial class Win32Window : Window
 
             case PInvoke.WM_MOUSEWHEEL:
                 if (_inputMode is InputMode.Standard)
-                    OnMouseWheel(new(GetMousePosition(lParam), 0, (short)((uint)wParam.Value >> 16) / 120f, Win32Input.GetModifiers()));
+                    OnMouseWheel(new(GetScreenMousePosition(lParam), 0, (short)((uint)wParam.Value >> 16) / 120f, Win32Input.GetModifiers()));
                 return default;
 
             case PInvoke.WM_MOUSEHWHEEL:
                 if (_inputMode is InputMode.Standard)
-                    OnMouseWheel(new(GetMousePosition(lParam), (short)((uint)wParam.Value >> 16) / 120f, 0, Win32Input.GetModifiers()));
+                    OnMouseWheel(new(GetScreenMousePosition(lParam), (short)((uint)wParam.Value >> 16) / 120f, 0, Win32Input.GetModifiers()));
                 return default;
 
             case PInvoke.WM_KEYDOWN:
@@ -919,6 +921,14 @@ public sealed unsafe partial class Win32Window : Window
             case PInvoke.WM_SYSKEYUP:
                 if (_inputMode is InputMode.Standard)
                     OnKeyUp(new(Win32Input.MapKey(wParam.Value, lParam.Value), Win32Input.GetModifiers()));
+                return default;
+
+            case PInvoke.WM_CHAR:
+                if (_inputMode is InputMode.Standard
+                    && _tsfManager is not { IsComposing: true })
+                {
+                    HandleCharInput((char)(wParam.Value & 0xFFFF));
+                }
                 return default;
 
             case PInvoke.WM_INPUT:
@@ -1034,9 +1044,42 @@ public sealed unsafe partial class Win32Window : Window
         }
     }
 
+    private void HandleCharInput(char ch)
+    {
+        if (char.IsHighSurrogate(ch))
+        {
+            _pendingHighSurrogate = ch;
+            return;
+        }
+
+        if (char.IsLowSurrogate(ch))
+        {
+            char high = _pendingHighSurrogate;
+            _pendingHighSurrogate = '\0';
+            if (high is not '\0')
+                OnTextInput(new(new string([high, ch])));
+
+            return;
+        }
+
+        _pendingHighSurrogate = '\0';
+        if (char.IsControl(ch))
+            return;
+
+        OnTextInput(new(ch.ToString()));
+    }
+
     private LogicalPoint GetMousePosition(LPARAM lParam)
     {
         double invScale = 1.0 / ScaleFactor;
         return new((short)(lParam.Value & 0xFFFF) * invScale, (short)((lParam.Value >> 16) & 0xFFFF) * invScale);
+    }
+
+    private LogicalPoint GetScreenMousePosition(LPARAM lParam)
+    {
+        System.Drawing.Point point = new((short)(lParam.Value & 0xFFFF), (short)((lParam.Value >> 16) & 0xFFFF));
+        PInvoke.ScreenToClient(_hwnd, ref point);
+        double invScale = 1.0 / ScaleFactor;
+        return new(point.X * invScale, point.Y * invScale);
     }
 }

@@ -39,8 +39,12 @@ internal sealed unsafe class Win32TsfTextStore(
     private uint _pendingLockType;
     private int _selectionStart;
     private int _selectionEnd;
-    private bool _isComposing;
     private LogicalPoint _imePosition;
+
+    /// <summary>
+    /// 获取一个值，指示当前是否处于 TSF 组合输入状态。
+    /// </summary>
+    public bool IsComposing { get; private set; }
 
     /// <summary>
     /// 设置输入法候选框的参考位置（相对于窗口客户区）。
@@ -258,7 +262,7 @@ internal sealed unsafe class Win32TsfTextStore(
             pChange->acpNewEnd = _selectionEnd;
         }
 
-        if (_isComposing)
+        if (IsComposing)
             onCompositionUpdate(_text.ToString(), _selectionEnd);
 
         return SOk;
@@ -324,7 +328,7 @@ internal sealed unsafe class Win32TsfTextStore(
             pChange->acpNewEnd = _selectionEnd;
         }
 
-        if (_isComposing)
+        if (IsComposing)
             onCompositionUpdate(_text.ToString(), _selectionEnd);
 
         return SOk;
@@ -441,7 +445,7 @@ internal sealed unsafe class Win32TsfTextStore(
         if (pfOk is not null)
             *pfOk = true;
 
-        _isComposing = true;
+        IsComposing = true;
         _text.Clear();
         _selectionStart = 0;
         _selectionEnd = 0;
@@ -452,7 +456,7 @@ internal sealed unsafe class Win32TsfTextStore(
     /// <inheritdoc />
     public HRESULT OnUpdateComposition(ITfCompositionView* pComposition, ITfRange* pRangeNew)
     {
-        if (_isComposing)
+        if (IsComposing)
             onCompositionUpdate(_text.ToString(), _selectionEnd);
         return SOk;
     }
@@ -460,7 +464,7 @@ internal sealed unsafe class Win32TsfTextStore(
     /// <inheritdoc />
     public HRESULT OnEndComposition(ITfCompositionView* pComposition)
     {
-        _isComposing = false;
+        IsComposing = false;
         string committed = _text.ToString();
         _text.Clear();
         _selectionStart = 0;

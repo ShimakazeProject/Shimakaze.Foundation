@@ -38,6 +38,7 @@ WM_KEYDOWN
 WM_KEYUP
 WM_SYSKEYDOWN
 WM_SYSKEYUP
+WM_CHAR
 GetKeyState
 RegisterRawInputDevices
 GetRawInputData

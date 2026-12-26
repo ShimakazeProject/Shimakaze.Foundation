@@ -80,6 +80,11 @@ internal sealed unsafe partial class Win32TsfManager : IDisposable
     }
 
     /// <summary>
+    /// 获取一个值，指示当前是否处于 TSF 组合输入状态。
+    /// </summary>
+    public bool IsComposing => _textStore?.IsComposing ?? false;
+
+    /// <summary>
     /// 设置输入法候选框的参考位置（相对于窗口客户区）。
     /// </summary>
     /// <param name="position">
