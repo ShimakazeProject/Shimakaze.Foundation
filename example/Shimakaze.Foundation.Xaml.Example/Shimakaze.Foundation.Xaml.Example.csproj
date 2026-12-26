@@ -6,10 +6,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <AdditionalFiles Include="**\*.xaml" />
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="..\..\src\Shimakaze.Foundation\Shimakaze.Foundation.csproj" />
     <ProjectReference Include="..\..\src\Shimakaze.Foundation.Graphics\Shimakaze.Foundation.Graphics.csproj" />
     <ProjectReference Include="..\..\src\Shimakaze.Foundation.Themes.Fluent\Shimakaze.Foundation.Themes.Fluent.csproj" />
@@ -23,5 +19,7 @@
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
   </ItemGroup>
+
+  <Import Project="..\..\src\Shimakaze.Foundation.Xaml.SourceGenerator\build\Shimakaze.Foundation.Xaml.SourceGenerator.targets" />
 
 </Project>
