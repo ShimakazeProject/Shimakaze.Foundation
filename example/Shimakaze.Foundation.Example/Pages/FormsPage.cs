@@ -5,6 +5,7 @@ using System.Linq;
 using Shimakaze.Foundation.Controls;
 using Shimakaze.Foundation.Data;
 using Shimakaze.Foundation.Markup;
+using Shimakaze.Foundation.Media;
 
 using static Shimakaze.Foundation.Example.GalleryUiHelpers;
 
@@ -39,6 +40,27 @@ internal static class FormsPage
             Spacing = 16,
             Children =
             {
+                CreateFluentCard(
+                    "键盘焦点与输入操作",
+                    new StackPanel()
+                    {
+                        Spacing = 8,
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = "本页用于验证所有表单控件的键盘焦点。按 Tab 或 Shift+Tab 在控件之间移动，按 Enter 或 Space 激活按钮、复选框和开关，方向键调整滑块、数字框和单选项。",
+                                TextWrapping = TextWrapping.Wrap,
+                            },
+                            new TextBlock
+                            {
+                                Text = "输入控件包括单行文本框、多行文本框、只读文本框、禁用文本框、密码框和数值框。当前焦点会显示高亮边框。",
+                                TextWrapping = TextWrapping.Wrap,
+                                Foreground = Color.FromUInt32(0xFFB8B8B8),
+                            },
+                        },
+                    }),
+
                 new Grid()
                 {
                     ColumnSpacing = 16,
@@ -85,16 +107,18 @@ internal static class FormsPage
                                         Height = 84,
                                         TabIndex = 2,
                                     }.Apply(disposables.Add),
-                                    new TextBox()
-                                    {
-                                        Text = "只读文本框 (IsReadOnly = true)：可选中复制但禁止编辑",
-                                        IsReadOnly = true,
-                                    }.Apply(disposables.Add),
-                                    new TextBox()
-                                    {
-                                        Text = "禁用文本框 (IsEnabled = false)",
-                                        IsEnabled = false,
-                                    }.Apply(disposables.Add),
+                                     new TextBox()
+                                     {
+                                         Text = "只读文本框 (IsReadOnly = true)：可选中复制但禁止编辑",
+                                         IsReadOnly = true,
+                                         TabIndex = 4,
+                                     }.Apply(disposables.Add),
+                                     new TextBox()
+                                     {
+                                         Text = "禁用文本框 (IsEnabled = false)",
+                                         IsEnabled = false,
+                                         TabIndex = 5,
+                                     }.Apply(disposables.Add),
                                 },
                             }).Column(0),
 
@@ -116,8 +140,9 @@ internal static class FormsPage
                                     .Apply(disposables.Add),
                                     new CheckBox()
                                     {
-                                        Content = new TextBlock() { Text = "显示密码明文 (RevealPassword)" },
-                                    }.OnChanged(isChecked => passwordInput.RevealPassword = isChecked),
+                                         Content = new TextBlock() { Text = "显示密码明文 (RevealPassword)" },
+                                         TabIndex = 6,
+                                     }.OnChanged(isChecked => passwordInput.RevealPassword = isChecked),
                                     new Separator(),
                                     new StackPanel()
                                     {
@@ -133,8 +158,9 @@ internal static class FormsPage
                                                 SmallChange = 5,
                                                 LargeChange = 25,
                                                 Value = 120,
-                                                FormatString = "N0",
-                                                PlaceholderText = "整数步进",
+                                                 FormatString = "N0",
+                                                 PlaceholderText = "整数步进",
+                                                 TabIndex = 7,
                                             }.Apply(nb =>
                                             {
                                                 nb.ValueChanged += (_, val) => intReadout.Text = $"整数值：{val:N0}（范围 0 ~ 1,000，自动钳制边界）";
@@ -157,8 +183,9 @@ internal static class FormsPage
                                                 SmallChange = 0.25,
                                                 LargeChange = 1.0,
                                                 Value = 2.50,
-                                                FormatString = "F2",
-                                                PlaceholderText = "小数步进",
+                                                 FormatString = "F2",
+                                                 PlaceholderText = "小数步进",
+                                                 TabIndex = 8,
                                             }.Apply(nb =>
                                             {
                                                 nb.ValueChanged += (_, val) => decimalReadout.Text = $"小数值：{val:F2}（范围 -10.00 ~ 10.00，步进 0.25）";
@@ -188,7 +215,8 @@ internal static class FormsPage
                                 {
                                     new CheckBox()
                                     {
-                                        Content = new TextBlock() { Text = "启用系统通知推送（TwoWay 绑定）" },
+                                     Content = new TextBlock() { Text = "启用系统通知推送（TwoWay 绑定）" },
+                                         TabIndex = 9,
                                     }.BindProperty(
                                         CheckBox.IsCheckedProperty,
                                         Binding.From<GalleryViewModel, bool>(
@@ -200,7 +228,8 @@ internal static class FormsPage
                                     {
                                         IsChecked = true,
                                         IsEnabled = false,
-                                        Content = new TextBlock() { Text = "禁用已勾选复选框 (Disabled)" },
+                                         Content = new TextBlock() { Text = "禁用已勾选复选框 (Disabled)" },
+                                         TabIndex = 10,
                                     },
                                 },
                             },
@@ -211,9 +240,10 @@ internal static class FormsPage
                             }.AddChildren(PowerModes.Select(mode =>
                                 new RadioButton()
                                 {
-                                    GroupName = "PowerMode",
-                                    IsChecked = mode.IsDefault,
-                                    Content = new TextBlock() { Text = mode.Label },
+                                     GroupName = "PowerMode",
+                                     IsChecked = mode.IsDefault,
+                                     Content = new TextBlock() { Text = mode.Label },
+                                     TabIndex = 11,
                                 }.OnChecked(() => radioStatus.Text = $"当前渲染策略：{mode.Label}"))),
                             radioStatus,
                             new Separator(),
@@ -226,8 +256,9 @@ internal static class FormsPage
                             new Slider()
                             {
                                 Minimum = 0,
-                                Maximum = 100,
-                                StepFrequency = 5,
+                                 Maximum = 100,
+                                 StepFrequency = 5,
+                                 TabIndex = 14,
                             }.BindProperty(
                                 Slider.ValueProperty,
                                 Binding.From<GalleryViewModel, double>(
@@ -246,8 +277,9 @@ internal static class FormsPage
                                     {
                                         PlaceholderText = "选择图形渲染后端...",
                                         ItemsSource = BackendOptions,
-                                        SelectedIndex = 0,
-                                        Width = 240,
+                                         SelectedIndex = 0,
+                                         Width = 240,
+                                         TabIndex = 15,
                                     }.Apply(cb => cb.SelectionChanged += (_, e) => comboReadout.Text = $"下拉框选择：#{e.NewIndex + 1} · {e.NewItem}"),
                                     comboReadout,
                                 },
