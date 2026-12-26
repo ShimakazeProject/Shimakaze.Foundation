@@ -36,4 +36,5 @@
     <Project Path="src/Shimakaze.Foundation.Windowing.X/Shimakaze.Foundation.Windowing.X.csproj" />
     <Project Path="src/Shimakaze.Foundation.Windowing/Shimakaze.Foundation.Windowing.csproj" />
   </Folder>
+  <Project Path="src/Shimakaze.Foundation/Shimakaze.Foundation.csproj" />
 </Solution>
