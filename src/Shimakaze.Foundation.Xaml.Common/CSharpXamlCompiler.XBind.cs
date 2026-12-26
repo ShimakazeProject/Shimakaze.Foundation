@@ -598,7 +598,7 @@ public sealed partial class CSharpXamlCompiler
                     string typeName = path.Substring(colonIndex + 1, dotIndex - colonIndex - 1);
                     string methodName = path.Substring(dotIndex + 1);
                     if (ownerElement.Namespaces.TryGetValue(prefix, out string? xmlNs)
-                        && ResolveTypeName(xmlNs, typeName, Compilation, Options) is { } staticType)
+                        && ResolveTypeName(xmlNs, typeName, Compilation, Options, XmlnsMap) is { } staticType)
                     {
                         var found = FindMethod(staticType, methodName, isStatic: true, expectedParameterCount);
                         if (found is not null)
@@ -702,7 +702,7 @@ public sealed partial class CSharpXamlCompiler
             if (!ownerElement.Namespaces.TryGetValue(prefix, out string? xmlNs))
                 xmlNs = string.Empty;
 
-            var ownerType = ResolveTypeName(xmlNs, typeName, Compilation, Options);
+            var ownerType = ResolveTypeName(xmlNs, typeName, Compilation, Options, XmlnsMap);
             if (ownerType is null)
             {
                 memberExpression = string.Empty;

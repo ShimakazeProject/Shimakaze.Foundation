@@ -1,0 +1,36 @@
+<Project>
+
+  <PropertyGroup>
+    <EnableDefaultShimakazeXamlItems Condition="'$(EnableDefaultShimakazeXamlItems)' == ''">true</EnableDefaultShimakazeXamlItems>
+    <ShimakazeXamlExtensions Condition="'$(ShimakazeXamlExtensions)' == ''">.xsml;.sxaml;.xaml</ShimakazeXamlExtensions>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <CompilerVisibleProperty Include="RootNamespace" />
+    <CompilerVisibleProperty Include="ShimakazeXamlExtensions" />
+    <CompilerVisibleProperty Include="ShimakazeXamlOutputDirectory" />
+    <CompilerVisibleProperty Include="ShimakazeXamlEmitDebugComments" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="TargetPath" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="ShimakazeXaml" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(EnableDefaultShimakazeXamlItems)' == 'true'">
+    <ShimakazeXaml Include="**\*.xsml;**\*.sxaml"
+                   Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)" />
+    <Compile Update="**\*.xsml.cs"
+             DependentUpon="%(Filename)" />
+    <Compile Update="**\*.sxaml.cs"
+             DependentUpon="%(Filename)" />
+  </ItemGroup>
+
+  <Target Name="ShimakazeAddXamlAdditionalFiles"
+          BeforeTargets="GenerateMSBuildEditorConfigFileShouldRun;CoreCompile">
+    <ItemGroup>
+      <AdditionalFiles Include="@(ShimakazeXaml)"
+                       Exclude="@(AdditionalFiles)"
+                       ShimakazeXaml="true"
+                       TargetPath="%(ShimakazeXaml.RelativeDir)%(ShimakazeXaml.Filename)%(ShimakazeXaml.Extension)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

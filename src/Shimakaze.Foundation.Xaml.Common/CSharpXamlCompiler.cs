@@ -19,6 +19,7 @@ public sealed partial class CSharpXamlCompiler(IXamlParser? parser = null) : IXa
     private const string XamlDirectiveNamespace = "http://schemas.microsoft.com/winfx/2006/xaml";
     private const string ClrNamespacePrefix = "clr-namespace:";
     private const string UsingNamespacePrefix = "using:";
+    private const string XmlnsDefinitionAttributeFullName = "Shimakaze.Foundation.Markup.XmlnsDefinitionAttribute";
 
     private static readonly string[] DefaultFoundationNamespaces =
     [
@@ -82,7 +83,8 @@ public sealed partial class CSharpXamlCompiler(IXamlParser? parser = null) : IXa
         if (string.IsNullOrWhiteSpace(targetNamespace))
             targetNamespace = options.RootNamespace;
 
-        var rootType = ResolveElementType(root, compilation, options);
+        var xmlnsMap = CollectXmlnsDefinitions(compilation);
+        var rootType = ResolveElementType(root, compilation, options, xmlnsMap);
         if (rootType is null)
         {
             output.ReportDiagnostic(Diagnostic.Create(
@@ -97,7 +99,7 @@ public sealed partial class CSharpXamlCompiler(IXamlParser? parser = null) : IXa
             : $"{targetNamespace}.{className}";
         var rootClassType = compilation.GetTypeByMetadataName(fullClassName) ?? rootType;
 
-        EmitContext emitContext = new(document, compilation, options, output, rootClassType);
+        EmitContext emitContext = new(document, compilation, options, output, rootClassType, xmlnsMap);
         var rootDataType = ResolveDataType(root, emitContext, inheritedDataType: null);
         emitContext.EmitElementBody("this", root, rootType, rootDataType, isRoot: true);
 
@@ -179,20 +181,79 @@ public sealed partial class CSharpXamlCompiler(IXamlParser? parser = null) : IXa
         }
     }
 
+    private static Dictionary<string, List<string>> CollectXmlnsDefinitions(Compilation compilation)
+    {
+        Dictionary<string, List<string>> map = [with(StringComparer.Ordinal)];
+        CollectFromAssembly(compilation.Assembly, map);
+
+        foreach (var referencedAssembly in compilation.SourceModule.ReferencedAssemblySymbols)
+            CollectFromAssembly(referencedAssembly, map);
+
+        return map;
+    }
+
+    private static void CollectFromAssembly(IAssemblySymbol assembly, Dictionary<string, List<string>> map)
+    {
+        foreach (var attribute in assembly.GetAttributes())
+        {
+            if (attribute.AttributeClass is null
+                || !string.Equals(
+                    attribute.AttributeClass.ToDisplayString(),
+                    XmlnsDefinitionAttributeFullName,
+                    StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (attribute.ConstructorArguments.Length is not 2
+                || attribute.ConstructorArguments[0].Value is not string xmlNamespace
+                || attribute.ConstructorArguments[1].Value is not string clrNamespace
+                || string.IsNullOrWhiteSpace(xmlNamespace)
+                || string.IsNullOrWhiteSpace(clrNamespace))
+            {
+                continue;
+            }
+
+            if (!map.TryGetValue(xmlNamespace, out var clrNamespaces))
+            {
+                clrNamespaces = [];
+                map[xmlNamespace] = clrNamespaces;
+            }
+
+            if (!clrNamespaces.Contains(clrNamespace))
+                clrNamespaces.Add(clrNamespace);
+        }
+    }
+
     private static INamedTypeSymbol? ResolveElementType(
         XamlElementNode element,
         Compilation compilation,
-        XamlCompilationOptions options)
-        => ResolveTypeName(element.NamespaceUri, element.LocalName, compilation, options);
+        XamlCompilationOptions options,
+        Dictionary<string, List<string>> xmlnsMap)
+        => ResolveTypeName(element.NamespaceUri, element.LocalName, compilation, options, xmlnsMap);
 
     private static INamedTypeSymbol? ResolveTypeName(
         string xmlNamespace,
         string typeName,
         Compilation compilation,
-        XamlCompilationOptions options)
+        XamlCompilationOptions options,
+        Dictionary<string, List<string>> xmlnsMap)
     {
-        if (string.IsNullOrEmpty(xmlNamespace)
-            || string.Equals(xmlNamespace, options.DefaultXmlNamespace, StringComparison.Ordinal))
+        string effectiveXmlNamespace = string.IsNullOrEmpty(xmlNamespace)
+            ? options.DefaultXmlNamespace
+            : xmlNamespace;
+
+        if (xmlnsMap.TryGetValue(effectiveXmlNamespace, out var mappedClrNamespaces))
+        {
+            foreach (string ns in mappedClrNamespaces)
+            {
+                var found = compilation.GetTypeByMetadataName($"{ns}.{typeName}");
+                if (found is not null)
+                    return found;
+            }
+        }
+
+        if (string.Equals(effectiveXmlNamespace, options.DefaultXmlNamespace, StringComparison.Ordinal))
         {
             foreach (string ns in DefaultFoundationNamespaces)
             {
@@ -246,7 +307,7 @@ public sealed partial class CSharpXamlCompiler(IXamlParser? parser = null) : IXa
         if (!element.Namespaces.TryGetValue(prefix, out string? xmlNs))
             xmlNs = string.Empty;
 
-        var resolved = ResolveTypeName(xmlNs, typeName, context.Compilation, context.Options);
+        var resolved = ResolveTypeName(xmlNs, typeName, context.Compilation, context.Options, context.XmlnsMap);
         if (resolved is null)
         {
             context.Output.ReportDiagnostic(Diagnostic.Create(
@@ -276,7 +337,8 @@ public sealed partial class CSharpXamlCompiler(IXamlParser? parser = null) : IXa
         Compilation compilation,
         XamlCompilationOptions options,
         IXamlOutputSink output,
-        INamedTypeSymbol rootClassType)
+        INamedTypeSymbol rootClassType,
+        Dictionary<string, List<string>> xmlnsMap)
     {
         private int _tempCounter;
 
@@ -289,6 +351,8 @@ public sealed partial class CSharpXamlCompiler(IXamlParser? parser = null) : IXa
         public IXamlOutputSink Output { get; } = output;
 
         public INamedTypeSymbol RootClassType { get; } = rootClassType;
+
+        public Dictionary<string, List<string>> XmlnsMap { get; } = xmlnsMap;
 
         public StringBuilder BodyBuilder { get; } = new();
 
@@ -476,7 +540,7 @@ public sealed partial class CSharpXamlCompiler(IXamlParser? parser = null) : IXa
                 ? ownerElement.NamespaceUri
                 : attribute.NamespaceUri;
 
-            var ownerType = ResolveTypeName(xmlNs, ownerTypeName, Compilation, Options);
+            var ownerType = ResolveTypeName(xmlNs, ownerTypeName, Compilation, Options, XmlnsMap);
             if (ownerType is null)
             {
                 Output.ReportDiagnostic(Diagnostic.Create(
@@ -856,7 +920,7 @@ public sealed partial class CSharpXamlCompiler(IXamlParser? parser = null) : IXa
 
         private string EmitChildObject(XamlElementNode child, INamedTypeSymbol? inheritedDataType)
         {
-            var childType = ResolveElementType(child, Compilation, Options);
+            var childType = ResolveElementType(child, Compilation, Options, XmlnsMap);
             if (childType is null)
             {
                 Output.ReportDiagnostic(Diagnostic.Create(

@@ -13,6 +13,8 @@
 *.cs     text diff=csharp
 *.cshtml text diff=html
 *.csx    text diff=csharp
+*.xsml   text linguist-language=XML
+*.sxaml  text linguist-language=XML
 *.sln    text eol=crlf
 *.slnx   text eol=crlf
 

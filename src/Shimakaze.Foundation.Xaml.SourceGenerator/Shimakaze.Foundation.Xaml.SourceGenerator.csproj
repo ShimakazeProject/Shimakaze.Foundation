@@ -18,6 +18,12 @@
     <ProjectReference Include="..\Shimakaze.Foundation.Xaml.Common\Shimakaze.Foundation.Xaml.Common.csproj" PrivateAssets="all" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="build\**\*"
+          Pack="true"
+          PackagePath="build\%(RecursiveDir)%(Filename)%(Extension);buildTransitive\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <Target Name="GetDependencyTargetPaths" DependsOnTargets="ResolveReferences">
     <ItemGroup>
       <TargetPathWithTargetPlatformMoniker Include="@(ReferenceCopyLocalPaths)"
