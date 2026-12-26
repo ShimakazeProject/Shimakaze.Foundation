@@ -4,6 +4,7 @@
     <Project Path="example/Shimakaze.Foundation.Example/Shimakaze.Foundation.Example.csproj" />
     <Project Path="example/Shimakaze.Foundation.Graphics.Example/Shimakaze.Foundation.Graphics.Example.csproj" />
     <Project Path="example/Shimakaze.Foundation.Windowing.Example/Shimakaze.Foundation.Windowing.Example.csproj" />
+    <Project Path="example/Shimakaze.Foundation.Xaml.Example/Shimakaze.Foundation.Xaml.Example.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />

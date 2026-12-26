@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="**\*.xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Shimakaze.Foundation\Shimakaze.Foundation.csproj" />
+    <ProjectReference Include="..\..\src\Shimakaze.Foundation.Graphics\Shimakaze.Foundation.Graphics.csproj" />
+    <ProjectReference Include="..\..\src\Shimakaze.Foundation.Themes.Fluent\Shimakaze.Foundation.Themes.Fluent.csproj" />
+    <ProjectReference Include="..\..\src\Shimakaze.Foundation.Windowing\Shimakaze.Foundation.Windowing.csproj" />
+    <ProjectReference Include="..\..\src\Shimakaze.Foundation.Xaml.SourceGenerator\Shimakaze.Foundation.Xaml.SourceGenerator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
+  </ItemGroup>
+
+</Project>

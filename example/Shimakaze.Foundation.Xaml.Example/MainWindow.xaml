@@ -1,0 +1,57 @@
+<Window xmlns="https://github.com/Shimakaze/Shimakaze.Foundation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:Shimakaze.Foundation.Xaml.Example"
+        x:Class="Shimakaze.Foundation.Xaml.Example.MainWindow"
+        Title="{x:Bind local:AppInfo.WindowTitle}"
+        Width="720"
+        Height="480"
+        MinWidth="480"
+        MinHeight="320"
+        Padding="24">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Vertical" Spacing="6">
+            <TextBlock StyleClass="title" Text="Shimakaze.Foundation XAML 示例" />
+            <TextBlock StyleClass="caption" Text="采用 WinUI 3 风格的 {x:Bind} 零反射编译期绑定，支持属性路径、事件绑定、静态成员与函数绑定。" />
+        </StackPanel>
+
+        <Border Grid.Row="1" StyleClass="card" Margin="0,16" Padding="20">
+            <StackPanel Orientation="Vertical" Spacing="14">
+                <TextBlock x:Name="GreetingTextBlock"
+                           StyleClass="subtitle"
+                           Text="{x:Bind ViewModel.Greeting, Mode=OneWay}" />
+
+                <TextBox x:Name="NameTextBox"
+                         PlaceholderText="输入你的名字…"
+                         Text="{x:Bind ViewModel.UserName, Mode=TwoWay}" />
+
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Button x:Name="IncrementButton"
+                            StyleClass="accent"
+                            Click="{x:Bind ViewModel.IncrementCount}">
+                        <TextBlock StyleClass="on-accent" Text="点击计数 +1" />
+                    </Button>
+
+                    <Button Click="{x:Bind ViewModel.Reset}">
+                        <TextBlock Text="重置" />
+                    </Button>
+                </StackPanel>
+
+                <ToggleSwitch Header="深色主题"
+                              OnContent="深色"
+                              OffContent="浅色"
+                              IsOn="{x:Bind ViewModel.IsDarkTheme, Mode=TwoWay}"
+                              Toggled="{x:Bind ViewModel.OnThemeToggled}" />
+            </StackPanel>
+        </Border>
+
+        <TextBlock Grid.Row="2"
+                   StyleClass="caption"
+                   Text="{x:Bind local:AppInfo.FormatStatus(ViewModel.UserName, ViewModel.ClickCount), Mode=OneWay}" />
+    </Grid>
+</Window>
