@@ -37,6 +37,10 @@
     <Project Path="src/Shimakaze.Foundation.Windowing.X/Shimakaze.Foundation.Windowing.X.csproj" />
     <Project Path="src/Shimakaze.Foundation.Windowing/Shimakaze.Foundation.Windowing.csproj" />
   </Folder>
+  <Folder Name="/Xaml/">
+    <Project Path="src/Shimakaze.Foundation.Xaml.Common/Shimakaze.Foundation.Xaml.Common.csproj" />
+    <Project Path="src/Shimakaze.Foundation.Xaml.SourceGenerator/Shimakaze.Foundation.Xaml.SourceGenerator.csproj" />
+  </Folder>
   <Project Path="src/Shimakaze.Foundation.Themes.Fluent/Shimakaze.Foundation.Themes.Fluent.csproj" />
   <Project Path="src/Shimakaze.Foundation/Shimakaze.Foundation.csproj" />
 </Solution>
