@@ -259,6 +259,68 @@ public class ScrollViewer : ContentElement
     /// </summary>
     public double ScrollableHeight => Math.Max(0, Extent.Height - Viewport.Height);
 
+    /// <summary>
+    /// 滚动可视区域以确保指定的后代元素完整进入当前视口。
+    /// </summary>
+    public void BringIntoView(UIElement target)
+    {
+        if (Content is null
+            || target.Bounds.Width <= 0
+            || target.Bounds.Height <= 0)
+        {
+            return;
+        }
+
+        double x = 0;
+        double y = 0;
+        bool isDescendant = false;
+        for (var current = (Visual?)target; current is not null; current = current.VisualParent)
+        {
+            if (ReferenceEquals(current, this))
+            {
+                isDescendant = true;
+                break;
+            }
+
+            x += current.Bounds.X;
+            y += current.Bounds.Y;
+        }
+
+        if (!isDescendant)
+            return;
+
+        const double margin = 8;
+        var padding = Padding;
+
+        if (CanScrollVertically
+            && ScrollableHeight > 0.5)
+        {
+            double viewTop = padding.Top + margin;
+            double viewBottom = Math.Max(viewTop, Bounds.Height - padding.Bottom - margin);
+            double targetTop = y;
+            double targetBottom = y + target.Bounds.Height;
+
+            if (targetTop < viewTop)
+                VerticalOffset = Math.Clamp(VerticalOffset - (viewTop - targetTop), 0, ScrollableHeight);
+            else if (targetBottom > viewBottom)
+                VerticalOffset = Math.Clamp(VerticalOffset + (targetBottom - viewBottom), 0, ScrollableHeight);
+        }
+
+        if (CanScrollHorizontally
+            && ScrollableWidth > 0.5)
+        {
+            double viewLeft = padding.Left + margin;
+            double viewRight = Math.Max(viewLeft, Bounds.Width - padding.Right - margin);
+            double targetLeft = x;
+            double targetRight = x + target.Bounds.Width;
+
+            if (targetLeft < viewLeft)
+                HorizontalOffset = Math.Clamp(HorizontalOffset - (viewLeft - targetLeft), 0, ScrollableWidth);
+            else if (targetRight > viewRight)
+                HorizontalOffset = Math.Clamp(HorizontalOffset + (targetRight - viewRight), 0, ScrollableWidth);
+        }
+    }
+
     private bool CanScrollHorizontally => HorizontalScrollBarVisibility is not ScrollBarVisibility.Disabled;
 
     private bool CanScrollVertically => VerticalScrollBarVisibility is not ScrollBarVisibility.Disabled;

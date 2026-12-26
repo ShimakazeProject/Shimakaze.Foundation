@@ -8,6 +8,8 @@ using Shimakaze.Foundation.Media;
 using Shimakaze.Foundation.Rendering;
 using Shimakaze.Foundation.Windowing.Input;
 
+using UiKeyEventArgs = Shimakaze.Foundation.Input.KeyEventArgs;
+
 namespace Shimakaze.Foundation.Controls;
 
 /// <summary>
@@ -342,6 +344,33 @@ public class NavigationView : ContentElement, IDisposable
 
     internal void NotifyItemClicked(NavigationViewItem item)
         => ApplySelection(item, raiseEvent: true);
+
+    internal void MoveFocusFromItem(NavigationViewItem current, int delta, bool jumpToEdge = false)
+    {
+        List<NavigationViewItem> all = [.. _menuItems, .. _footerMenuItems];
+        if (all.Count is 0)
+            return;
+
+        int startIndex = all.IndexOf(current);
+        int targetIndex = jumpToEdge
+            ? (delta < 0 ? 0 : all.Count - 1)
+            : startIndex < 0
+                ? 0
+                : Math.Clamp(startIndex + delta, 0, all.Count - 1);
+
+        int step = delta >= 0 ? 1 : -1;
+        for (int i = targetIndex; i >= 0 && i < all.Count; i += step)
+        {
+            var candidate = all[i];
+            if (candidate.IsVisible
+                && candidate.IsEnabled
+                && candidate.Focusable)
+            {
+                _ = candidate.Focus();
+                return;
+            }
+        }
+    }
 
     internal void NotifyItemIsSelectedChanged(NavigationViewItem item)
     {
@@ -760,6 +789,7 @@ public class NavigationView : ContentElement, IDisposable
         public PaneToggleButton(NavigationView owner)
         {
             _owner = owner;
+            Focusable = true;
             ClipToBounds = true;
             SetValue(CursorProperty, CursorType.Hand, BindingPriority.Template);
         }
@@ -823,6 +853,22 @@ public class NavigationView : ContentElement, IDisposable
                 _owner.TogglePane();
 
             e.Handled = true;
+        }
+
+        protected override void OnRenderOverlay(DrawingContext context)
+            => DrawFocusVisual(context, new(Bounds.Size), new(6));
+
+        protected override void OnKeyDown(UiKeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (!IsEnabled)
+                return;
+
+            if (e.Key is Key.Space or Key.Enter or Key.KeypadEnter)
+            {
+                _owner.TogglePane();
+                e.Handled = true;
+            }
         }
     }
 }

@@ -5,6 +5,8 @@ using Shimakaze.Foundation.Media;
 using Shimakaze.Foundation.Rendering;
 using Shimakaze.Foundation.Windowing.Input;
 
+using UiKeyEventArgs = Shimakaze.Foundation.Input.KeyEventArgs;
+
 namespace Shimakaze.Foundation.Controls;
 
 /// <summary>
@@ -143,7 +145,9 @@ public class MenuItem : UIElement
     /// </summary>
     public MenuItem()
     {
+        Focusable = true;
         ClipToBounds = true;
+        SetValue(CursorProperty, CursorType.Hand, BindingPriority.Template);
         _headerText = new()
         {
             FontSize = FontSize,
@@ -171,6 +175,8 @@ public class MenuItem : UIElement
     public event EventHandler? Click;
 
     internal Action? InvokedCallback { get; set; }
+
+    internal Action? EscapeCallback { get; set; }
 
     /// <summary>
     /// 获取或设置菜单项显示的标题文本。
@@ -313,6 +319,8 @@ public class MenuItem : UIElement
         else if (ReferenceEquals(change.Property, IsSeparatorProperty))
         {
             bool separator = IsSeparator;
+            Focusable = !separator;
+            SetValue(CursorProperty, separator ? null : CursorType.Hand, BindingPriority.Template);
             _headerText.IsVisible = !separator;
             _gestureText.IsVisible = !separator
                 && !string.IsNullOrEmpty(InputGestureText);
@@ -473,5 +481,99 @@ public class MenuItem : UIElement
         }
 
         e.Handled = true;
+    }
+
+    /// <inheritdoc />
+    protected override void OnRenderOverlay(DrawingContext context)
+    {
+        if (!IsSeparator)
+            DrawFocusVisual(context, new(Bounds.Size), CornerRadius);
+    }
+
+    /// <inheritdoc />
+    protected override void OnKeyDown(UiKeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (IsSeparator
+            || !IsEnabled)
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Space:
+            case Key.Enter:
+            case Key.KeypadEnter:
+                InvokedCallback?.Invoke();
+                Click?.Invoke(this, EventArgs.Empty);
+                e.Handled = true;
+                break;
+
+            case Key.Escape:
+                if (EscapeCallback is not null)
+                    EscapeCallback();
+                else
+                    InvokedCallback?.Invoke();
+
+                e.Handled = true;
+                break;
+
+            case Key.Up:
+                MoveSiblingFocus(-1);
+                e.Handled = true;
+                break;
+
+            case Key.Down:
+                MoveSiblingFocus(1);
+                e.Handled = true;
+                break;
+
+            case Key.Home:
+                MoveSiblingFocus(-1, jumpToEdge: true);
+                e.Handled = true;
+                break;
+
+            case Key.End:
+                MoveSiblingFocus(1, jumpToEdge: true);
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void MoveSiblingFocus(int delta, bool jumpToEdge = false)
+    {
+        var parent = VisualParent;
+        if (parent is null)
+            return;
+
+        System.Collections.Generic.List<MenuItem> siblings = [];
+        foreach (var child in parent.VisualChildren)
+        {
+            if (child is MenuItem item
+                && !item.IsSeparator
+                && item.IsVisible
+                && item.IsEnabled
+                && item.Focusable)
+            {
+                siblings.Add(item);
+            }
+        }
+
+        if (siblings.Count is 0)
+            return;
+
+        if (jumpToEdge)
+        {
+            _ = (delta < 0 ? siblings[0] : siblings[^1]).Focus();
+            return;
+        }
+
+        int index = siblings.IndexOf(this);
+        if (index < 0)
+            return;
+
+        int nextIndex = (index + delta + siblings.Count) % siblings.Count;
+        _ = siblings[nextIndex].Focus();
     }
 }

@@ -337,6 +337,9 @@ public sealed class Window : Visual, IVisualRoot, IDisposable
         }
 
         element?.RaiseGotFocus();
+        if (element is not null)
+            BringElementIntoView(element);
+
         return true;
     }
 
@@ -585,15 +588,29 @@ public sealed class Window : Visual, IVisualRoot, IDisposable
 
     private void OnPlatformKeyDown(object? sender, PlatformKeyEventArgs e)
     {
+        if (FocusedElement is not null
+            && !ReferenceEquals(FocusedElement.VisualRoot, this))
+        {
+            SetFocus(null);
+        }
+
         UiKeyEventArgs args = new(e.Key, e.Modifiers, e.IsRepeat);
         if (FocusedElement is not null)
             DispatchKeyToChain(FocusedElement, args, static (el, ev) => el.RaiseKeyDown(ev));
 
-        if (!args.Handled
-            && e.Key is Key.Tab
-            && (e.Modifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Super)) is KeyModifiers.None)
+        if (!args.Handled)
         {
-            MoveFocus((e.Modifiers & KeyModifiers.Shift) is not 0);
+            if (e.Key is Key.Tab
+                && (e.Modifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Super)) is KeyModifiers.None)
+            {
+                MoveFocus((e.Modifiers & KeyModifiers.Shift) is not 0);
+            }
+            else if (e.Key is Key.Escape
+                && !OverlayLayer.TryDismissTopmostLightDismissOverlay()
+                && OverlayLayer.GetTopmostModalDialog() is { } dialog)
+            {
+                dialog.Close(false);
+            }
         }
     }
 
@@ -799,7 +816,8 @@ public sealed class Window : Visual, IVisualRoot, IDisposable
     private void MoveFocus(bool reverse)
     {
         List<(UIElement Element, int Order)> focusables = [];
-        CollectFocusableElements(this, focusables);
+        Visual scopeRoot = (Visual?)OverlayLayer.GetTopmostModalScope() ?? this;
+        CollectFocusableElements(scopeRoot, focusables);
         if (focusables.Count is 0)
             return;
 
@@ -829,6 +847,15 @@ public sealed class Window : Visual, IVisualRoot, IDisposable
         SetFocus(focusables[nextIndex].Element);
     }
 
+    private static void BringElementIntoView(UIElement element)
+    {
+        for (var current = element.VisualParent; current is not null; current = current.VisualParent)
+        {
+            if (current is ScrollViewer scrollViewer)
+                scrollViewer.BringIntoView(element);
+        }
+    }
+
     private static void CollectFocusableElements(Visual node, List<(UIElement Element, int Order)> result)
     {
         if (node is UIElement uiElement)
@@ -841,6 +868,9 @@ public sealed class Window : Visual, IVisualRoot, IDisposable
 
             if (uiElement.Focusable)
                 result.Add((uiElement, result.Count));
+
+            if (!uiElement.ShouldTraverseChildrenForFocus)
+                return;
         }
 
         foreach (var child in node.VisualChildren)

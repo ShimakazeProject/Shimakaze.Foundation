@@ -5,6 +5,8 @@ using Shimakaze.Foundation.Media;
 using Shimakaze.Foundation.Rendering;
 using Shimakaze.Foundation.Windowing.Input;
 
+using UiKeyEventArgs = Shimakaze.Foundation.Input.KeyEventArgs;
+
 namespace Shimakaze.Foundation.Controls;
 
 /// <summary>
@@ -104,9 +106,14 @@ public class ListViewItem : ContentElement
             PropertyMetadataOptions.AffectsMeasure);
 
     /// <summary>
-    /// 初始化 <see cref="ListViewItem"/> 类的新实例，默认启用边界裁剪。
+    /// 初始化 <see cref="ListViewItem"/> 类的新实例，默认启用边界裁剪、键盘焦点并设置手型指针光标。
     /// </summary>
-    public ListViewItem() => ClipToBounds = true;
+    public ListViewItem()
+    {
+        Focusable = true;
+        ClipToBounds = true;
+        SetValue(CursorProperty, CursorType.Hand, BindingPriority.Template);
+    }
 
     /// <summary>
     /// 获取或设置所属的 <see cref="ListView"/> 实例。
@@ -312,6 +319,50 @@ public class ListViewItem : ContentElement
         {
             owner.NotifyItemPressed(this);
             e.Handled = true;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnRenderOverlay(DrawingContext context)
+        => DrawFocusVisual(context, new(Bounds.Size), CornerRadius);
+
+    /// <inheritdoc />
+    protected override void OnKeyDown(UiKeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!IsEnabled)
+            return;
+
+        switch (e.Key)
+        {
+            case Key.Space:
+            case Key.Enter:
+            case Key.KeypadEnter:
+                ResolveOwnerListView()?.NotifyItemPressed(this);
+                e.Handled = true;
+                break;
+
+            case Key.Up:
+            case Key.Left:
+                ResolveOwnerListView()?.MoveFocusFromItem(this, -1);
+                e.Handled = true;
+                break;
+
+            case Key.Down:
+            case Key.Right:
+                ResolveOwnerListView()?.MoveFocusFromItem(this, 1);
+                e.Handled = true;
+                break;
+
+            case Key.Home:
+                ResolveOwnerListView()?.MoveFocusFromItem(this, -1, jumpToEdge: true);
+                e.Handled = true;
+                break;
+
+            case Key.End:
+                ResolveOwnerListView()?.MoveFocusFromItem(this, 1, jumpToEdge: true);
+                e.Handled = true;
+                break;
         }
     }
 

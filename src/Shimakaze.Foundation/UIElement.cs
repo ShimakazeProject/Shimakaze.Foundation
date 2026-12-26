@@ -1,6 +1,8 @@
 using System;
 
 using Shimakaze.Foundation.Input;
+using Shimakaze.Foundation.Media;
+using Shimakaze.Foundation.Rendering;
 
 using CursorType = Shimakaze.Foundation.Windowing.Input.CursorType;
 
@@ -142,6 +144,15 @@ public abstract class UIElement : Visual
             PropertyMetadataOptions.None);
 
     /// <summary>
+    /// 标识 <see cref="FocusBorderBrush"/> 样式属性（控件获得键盘焦点时绘制的焦点指示框颜色）。
+    /// </summary>
+    public static readonly StyledProperty<Color> FocusBorderBrushProperty =
+        FoundationProperty.Register<UIElement, Color>(
+            nameof(FocusBorderBrush),
+            Color.FromUInt32(0xFF0078D4),
+            PropertyMetadataOptions.AffectsRender);
+
+    /// <summary>
     /// 获取或设置元素的显式逻辑宽度；<see cref="double.NaN"/> 表示自动尺寸。
     /// </summary>
     public double Width
@@ -273,6 +284,20 @@ public abstract class UIElement : Visual
     }
 
     /// <summary>
+    /// 获取或设置元素拥有键盘焦点时焦点指示框的描边颜色。
+    /// </summary>
+    public Color FocusBorderBrush
+    {
+        get => GetValue(FocusBorderBrushProperty);
+        set => SetValue(FocusBorderBrushProperty, value);
+    }
+
+    /// <summary>
+    /// 获取一个值，指示在通过 Tab 键收集可聚焦元素时是否应继续遍历当前元素的视觉子树。
+    /// </summary>
+    protected internal virtual bool ShouldTraverseChildrenForFocus => true;
+
+    /// <summary>
     /// 获取一个值，指示当前元素是否拥有键盘焦点。
     /// </summary>
     public bool IsFocused { get; private set; }
@@ -384,6 +409,42 @@ public abstract class UIElement : Visual
     /// 设置宿主窗口的输入法（IME）启用状态。
     /// </summary>
     protected void SetImeEnabled(bool enabled) => VisualRoot?.SetImeEnabled(enabled);
+
+    /// <summary>
+    /// 在指定矩形边界内绘制高对比度的双层焦点指示框（完全位于边界内部，不会被父容器裁剪）。
+    /// </summary>
+    protected void DrawFocusVisual(DrawingContext context, Rect rect, CornerRadius cornerRadius)
+    {
+        if (!IsFocused
+            || !IsEnabled
+            || rect.Width <= 2
+            || rect.Height <= 2)
+        {
+            return;
+        }
+
+        var outerColor = FocusBorderBrush;
+        if (outerColor.A is 0)
+            return;
+
+        context.DrawRoundedRectangle(rect, cornerRadius, outerColor, 2.0);
+
+        if (rect.Width > 6
+            && rect.Height > 6)
+        {
+            double luminance = (0.299 * outerColor.R) + (0.587 * outerColor.G) + (0.114 * outerColor.B);
+            var innerColor = luminance >= 128
+                ? Color.FromArgb(180, 0, 0, 0)
+                : Color.FromArgb(200, 255, 255, 255);
+            var innerRect = rect.Deflate(new(2));
+            CornerRadius innerRadius = new(
+                Math.Max(0, cornerRadius.TopLeft - 2),
+                Math.Max(0, cornerRadius.TopRight - 2),
+                Math.Max(0, cornerRadius.BottomRight - 2),
+                Math.Max(0, cornerRadius.BottomLeft - 2));
+            context.DrawRoundedRectangle(innerRect, innerRadius, innerColor, 1.0);
+        }
+    }
 
     /// <inheritdoc />
     protected override void OnPropertyChanged(FoundationPropertyChangedEventArgs change)

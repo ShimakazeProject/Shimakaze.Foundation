@@ -5,6 +5,8 @@ using Shimakaze.Foundation.Media;
 using Shimakaze.Foundation.Rendering;
 using Shimakaze.Foundation.Windowing.Input;
 
+using UiKeyEventArgs = Shimakaze.Foundation.Input.KeyEventArgs;
+
 namespace Shimakaze.Foundation.Controls;
 
 /// <summary>
@@ -93,6 +95,7 @@ public class GridSplitter : UIElement
     /// </summary>
     public GridSplitter()
     {
+        Focusable = true;
         ClipToBounds = true;
         UpdateCursor(Shimakaze.Foundation.Orientation.Vertical);
     }
@@ -309,6 +312,49 @@ public class GridSplitter : UIElement
 
         ReleasePointerCapture();
         InvalidateVisual();
+        e.Handled = true;
+    }
+
+    /// <inheritdoc />
+    protected override void OnRenderOverlay(DrawingContext context)
+        => DrawFocusVisual(context, new(Bounds.Size), CornerRadius.Zero);
+
+    /// <inheritdoc />
+    protected override void OnKeyDown(UiKeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!IsEnabled
+            || VisualParent is not Grid grid)
+        {
+            return;
+        }
+
+        var orientation = ResolveOrientation();
+        double step = (e.Modifiers & KeyModifiers.Shift) is not 0 ? 30.0 : 10.0;
+        double delta = orientation is Shimakaze.Foundation.Orientation.Vertical
+            ? e.Key switch
+            {
+                Key.Left => -step,
+                Key.Right => step,
+                _ => 0,
+            }
+            : e.Key switch
+            {
+                Key.Up => -step,
+                Key.Down => step,
+                _ => 0,
+            };
+
+        if (delta is 0)
+            return;
+
+        if (!TryCaptureAdjacentTracks(grid, orientation))
+            return;
+
+        _dragOrientation = orientation;
+        ApplyDelta(grid, delta);
+        _prevTrackIndex = -1;
+        _nextTrackIndex = -1;
         e.Handled = true;
     }
 

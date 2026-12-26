@@ -6,6 +6,8 @@ using Shimakaze.Foundation.Media;
 using Shimakaze.Foundation.Rendering;
 using Shimakaze.Foundation.Windowing.Input;
 
+using UiKeyEventArgs = Shimakaze.Foundation.Input.KeyEventArgs;
+
 namespace Shimakaze.Foundation.Controls;
 
 /// <summary>
@@ -148,10 +150,11 @@ public class Expander : ContentElement, IDisposable
     private PropertyAnimation<double>? _contentOffsetAnimation;
 
     /// <summary>
-    /// 初始化 <see cref="Expander"/> 类的新实例，默认启用边界裁剪。
+    /// 初始化 <see cref="Expander"/> 类的新实例，默认启用边界裁剪与键盘焦点。
     /// </summary>
     public Expander()
     {
+        Focusable = true;
         ClipToBounds = true;
         _headerText = new()
         {
@@ -317,6 +320,9 @@ public class Expander : ContentElement, IDisposable
     }
 
     private double ExpandProgress => GetValue(ExpandProgressProperty);
+
+    /// <inheritdoc />
+    protected internal override bool ShouldTraverseChildrenForFocus => IsExpanded;
 
     /// <inheritdoc />
     protected override void OnPropertyChanged(FoundationPropertyChangedEventArgs change)
@@ -549,6 +555,41 @@ public class Expander : ContentElement, IDisposable
 
         InvalidateVisual();
         e.Handled = true;
+    }
+
+    /// <inheritdoc />
+    protected override void OnRenderOverlay(DrawingContext context)
+    {
+        if (!IsFocused
+            || !IsEnabled)
+        {
+            return;
+        }
+
+        double border = BorderThickness;
+        double headerTotalHeight = Math.Min(Bounds.Height, _headerHeight + (border * 2));
+        bool showContent = ExpandProgress > ProgressEpsilon;
+        var focusRadius = showContent
+            ? new CornerRadius(CornerRadius.TopLeft, CornerRadius.TopRight, 0, 0)
+            : CornerRadius;
+        DrawFocusVisual(context, new(0, 0, Bounds.Width, headerTotalHeight), focusRadius);
+    }
+
+    /// <inheritdoc />
+    protected override void OnKeyDown(UiKeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!IsFocused
+            || !IsEnabled)
+        {
+            return;
+        }
+
+        if (e.Key is Key.Space or Key.Enter or Key.KeypadEnter)
+        {
+            SetBindingValue(IsExpandedProperty, !IsExpanded, BindingPriority.LocalValue);
+            e.Handled = true;
+        }
     }
 
     private UIElement? GetActiveHeaderElement() => HeaderContent ?? _headerText;

@@ -110,6 +110,7 @@ public class Dialog : ContentElement, IDisposable
     private readonly Button _primaryButton;
     private readonly TextBlock _primaryButtonLabel;
     private OverlayLayer? _activeLayer;
+    private UIElement? _previousFocusedElement;
     private TaskCompletionSource<bool>? _resultSource;
     private PropertyAnimation<double>? _opacityAnimation;
     private PropertyAnimation<double>? _scaleXAnimation;
@@ -330,6 +331,7 @@ public class Dialog : ContentElement, IDisposable
             FinalizeClose(_isClosing && _pendingCloseResult);
 
         Result = null;
+        _previousFocusedElement = owner.FocusedElement;
         _activeLayer = owner.OverlayLayer;
         _activeLayer.Add(
             this,
@@ -338,6 +340,7 @@ public class Dialog : ContentElement, IDisposable
             onDismiss: () => Close(false));
 
         StartOpenAnimation();
+        FocusInitialElement();
         Opened?.Invoke(this, EventArgs.Empty);
     }
 
@@ -444,6 +447,53 @@ public class Dialog : ContentElement, IDisposable
 
     private void UpdateButtonVisibility()
         => _buttonRow.IsVisible = _primaryButton.IsVisible || _secondaryButton.IsVisible;
+
+    private void FocusInitialElement()
+    {
+        if (_primaryButton.IsVisible
+            && _primaryButton.IsEnabled
+            && _primaryButton.Focus())
+        {
+            return;
+        }
+
+        if (_secondaryButton.IsVisible
+            && _secondaryButton.IsEnabled
+            && _secondaryButton.Focus())
+        {
+            return;
+        }
+
+        var first = FindFirstFocusable(this);
+        _ = first?.Focus();
+    }
+
+    private static UIElement? FindFirstFocusable(Visual node)
+    {
+        if (node is UIElement uiElement)
+        {
+            if (!uiElement.IsVisible
+                || !uiElement.IsEnabled)
+            {
+                return null;
+            }
+
+            if (uiElement.Focusable)
+                return uiElement;
+
+            if (!uiElement.ShouldTraverseChildrenForFocus)
+                return null;
+        }
+
+        foreach (var child in node.VisualChildren)
+        {
+            var found = FindFirstFocusable(child);
+            if (found is not null)
+                return found;
+        }
+
+        return null;
+    }
 
     private void StartOpenAnimation()
     {
@@ -561,6 +611,16 @@ public class Dialog : ContentElement, IDisposable
         RenderScaleX = 1.0;
         RenderScaleY = 1.0;
         layer?.Remove(this);
+
+        var restoreTarget = _previousFocusedElement;
+        _previousFocusedElement = null;
+        if (restoreTarget is not null
+            && restoreTarget.Focusable
+            && restoreTarget.IsVisible
+            && restoreTarget.IsEnabled)
+        {
+            _ = restoreTarget.Focus();
+        }
 
         var tcs = _resultSource;
         _resultSource = null;

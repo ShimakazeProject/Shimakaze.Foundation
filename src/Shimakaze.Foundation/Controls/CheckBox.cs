@@ -104,7 +104,11 @@ public class CheckBox : ContentElement
     /// <summary>
     /// 初始化 <see cref="CheckBox"/> 类的新实例。
     /// </summary>
-    public CheckBox() => Focusable = true;
+    public CheckBox()
+    {
+        Focusable = true;
+        SetValue(CursorProperty, CursorType.Hand, BindingPriority.Template);
+    }
 
     /// <summary>
     /// 当复选框变为勾选状态时发生。

@@ -172,6 +172,21 @@ public class ContextMenu : ShimakazeObject
         _popup.PlacementRect = windowPosition is { } pos ? new Rect(pos, Size.Empty) : null;
         _popup.PlacementMode = PlacementMode.Bottom;
         _popup.IsOpen = true;
+        if (_popup.IsOpen)
+        {
+            foreach (var child in _itemsPanel.Children)
+            {
+                if (child is MenuItem item
+                    && !item.IsSeparator
+                    && item.IsVisible
+                    && item.IsEnabled
+                    && item.Focusable)
+                {
+                    _ = item.Focus();
+                    break;
+                }
+            }
+        }
     }
 
     /// <summary>

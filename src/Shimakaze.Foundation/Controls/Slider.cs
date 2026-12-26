@@ -145,7 +145,11 @@ public class Slider : UIElement, IDisposable
     /// <summary>
     /// 初始化 <see cref="Slider"/> 类的新实例。
     /// </summary>
-    public Slider() => Focusable = true;
+    public Slider()
+    {
+        Focusable = true;
+        SetValue(CursorProperty, CursorType.Hand, BindingPriority.Template);
+    }
 
     /// <summary>
     /// 当 <see cref="Value"/> 发生变更时发生。

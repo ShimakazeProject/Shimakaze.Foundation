@@ -20,6 +20,10 @@ public static class FluentControlStyles
 
         StyleCollection styles = [];
 
+        styles.Add(new(
+            StyleSelector.OfType<UIElement>(),
+            Setter.Create(UIElement.FocusBorderBrushProperty, tokens.TextFillPrimary)));
+
         AddButtonStyles(styles, tokens);
         AddBorderStyles(styles, tokens);
         AddTextBlockStyles(styles, tokens);

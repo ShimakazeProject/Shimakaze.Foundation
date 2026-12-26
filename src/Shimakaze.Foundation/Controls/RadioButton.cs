@@ -105,7 +105,11 @@ public class RadioButton : ContentElement
     /// <summary>
     /// 初始化 <see cref="RadioButton"/> 类的新实例。
     /// </summary>
-    public RadioButton() => Focusable = true;
+    public RadioButton()
+    {
+        Focusable = true;
+        SetValue(CursorProperty, CursorType.Hand, BindingPriority.Template);
+    }
 
     /// <summary>
     /// 当单选按钮变为选中状态时发生。
@@ -372,6 +376,49 @@ public class RadioButton : ContentElement
             Select();
             e.Handled = true;
         }
+        else if (e.Key is Key.Up or Key.Left)
+        {
+            MoveGroupFocus(-1);
+            e.Handled = true;
+        }
+        else if (e.Key is Key.Down or Key.Right)
+        {
+            MoveGroupFocus(1);
+            e.Handled = true;
+        }
+    }
+
+    private void MoveGroupFocus(int delta)
+    {
+        var parent = VisualParent;
+        if (parent is null)
+            return;
+
+        string groupName = GroupName;
+        System.Collections.Generic.List<RadioButton> group = [];
+        foreach (var child in parent.VisualChildren)
+        {
+            if (child is RadioButton other
+                && other.IsVisible
+                && other.IsEnabled
+                && other.Focusable
+                && string.Equals(other.GroupName, groupName, StringComparison.Ordinal))
+            {
+                group.Add(other);
+            }
+        }
+
+        if (group.Count <= 1)
+            return;
+
+        int index = group.IndexOf(this);
+        if (index < 0)
+            return;
+
+        int nextIndex = (index + delta + group.Count) % group.Count;
+        var next = group[nextIndex];
+        next.Select();
+        _ = next.Focus();
     }
 
     private void Select()

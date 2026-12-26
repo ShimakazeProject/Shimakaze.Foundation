@@ -184,6 +184,50 @@ public sealed class OverlayLayer : UIElement
         }
     }
 
+    internal UIElement? GetTopmostModalScope()
+    {
+        for (int i = _entries.Count - 1; i >= 0; i--)
+        {
+            if (_entries[i].IsModal)
+                return _entries[i].Host;
+        }
+
+        return null;
+    }
+
+    internal Dialog? GetTopmostModalDialog()
+    {
+        for (int i = _entries.Count - 1; i >= 0; i--)
+        {
+            if (_entries[i].IsModal)
+                return _entries[i].Element as Dialog;
+        }
+
+        return null;
+    }
+
+    internal bool TryDismissTopmostLightDismissOverlay()
+    {
+        for (int i = _entries.Count - 1; i >= 0; i--)
+        {
+            var entry = _entries[i];
+            if (!entry.IsLightDismiss
+                || entry.IsModal)
+            {
+                continue;
+            }
+
+            if (entry.OnDismiss is not null)
+                entry.OnDismiss();
+            else
+                Remove(entry.Element);
+
+            return true;
+        }
+
+        return false;
+    }
+
     /// <inheritdoc />
     protected override Size MeasureOverride(Size availableSize)
     {

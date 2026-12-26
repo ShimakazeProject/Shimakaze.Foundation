@@ -445,6 +445,36 @@ public class ListView : ItemsControl, IDisposable
         }
     }
 
+    internal void MoveFocusFromItem(ListViewItem current, int delta, bool jumpToEdge = false)
+    {
+        int count = LogicalContainers.Count;
+        if (count is 0)
+            return;
+
+        int startIndex = IndexOfLogicalContainer(current);
+        int targetIndex = jumpToEdge
+            ? (delta < 0 ? 0 : count - 1)
+            : startIndex < 0
+                ? 0
+                : Math.Clamp(startIndex + delta, 0, count - 1);
+
+        int step = delta >= 0 ? 1 : -1;
+        for (int i = targetIndex; i >= 0 && i < count; i += step)
+        {
+            if (LogicalContainers[i] is ListViewItem candidate
+                && candidate.IsVisible
+                && candidate.IsEnabled
+                && candidate.Focusable)
+            {
+                if (i < Items.Count)
+                    ApplySelection(i, Items[i], raiseEvent: true);
+
+                _ = candidate.Focus();
+                return;
+            }
+        }
+    }
+
     /// <summary>
     /// 由 <see cref="ListViewItem"/> 在 <see cref="ListViewItem.IsSelected"/> 属性变更时调用，以保持列表选区同步。
     /// </summary>

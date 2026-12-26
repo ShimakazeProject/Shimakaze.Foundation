@@ -7,6 +7,8 @@ using Shimakaze.Foundation.Rendering;
 using Shimakaze.Foundation.Styling;
 using Shimakaze.Foundation.Windowing.Input;
 
+using UiKeyEventArgs = Shimakaze.Foundation.Input.KeyEventArgs;
+
 namespace Shimakaze.Foundation.Controls;
 
 /// <summary>
@@ -146,6 +148,7 @@ public class InfoBar : UIElement, IDisposable
     /// </summary>
     public InfoBar()
     {
+        Focusable = IsClosable && IsOpen;
         ClipToBounds = true;
 
         _titleText = new()
@@ -270,8 +273,13 @@ public class InfoBar : UIElement, IDisposable
             _titleText.Foreground = fg;
             _messageText.Foreground = Color.FromArgb(215, fg.R, fg.G, fg.B);
         }
+        else if (ReferenceEquals(change.Property, IsClosableProperty))
+        {
+            Focusable = IsClosable && IsOpen;
+        }
         else if (ReferenceEquals(change.Property, IsOpenProperty))
         {
+            Focusable = IsClosable && IsOpen;
             if (IsOpen)
             {
                 StartOpenAnimation();
@@ -479,6 +487,36 @@ public class InfoBar : UIElement, IDisposable
 
         InvalidateVisual();
         e.Handled = true;
+    }
+
+    /// <inheritdoc />
+    protected override void OnRenderOverlay(DrawingContext context)
+    {
+        if (IsClosable
+            && IsOpen
+            && _closeButtonRect.Width > 0
+            && _closeButtonRect.Height > 0)
+        {
+            DrawFocusVisual(context, _closeButtonRect, new(6));
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnKeyDown(UiKeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!IsEnabled
+            || !IsClosable
+            || !IsOpen)
+        {
+            return;
+        }
+
+        if (e.Key is Key.Space or Key.Enter or Key.KeypadEnter)
+        {
+            SetBindingValue(IsOpenProperty, false, BindingPriority.LocalValue);
+            e.Handled = true;
+        }
     }
 
     private void UpdateCloseHover(bool hovered)

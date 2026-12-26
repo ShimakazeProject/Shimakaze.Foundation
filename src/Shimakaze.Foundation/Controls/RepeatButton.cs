@@ -4,6 +4,8 @@ using Shimakaze.Foundation.Input;
 using Shimakaze.Foundation.Windowing.Input;
 using Shimakaze.Foundation.Windowing.Threading;
 
+using UiKeyEventArgs = Shimakaze.Foundation.Input.KeyEventArgs;
+
 namespace Shimakaze.Foundation.Controls;
 
 /// <summary>
@@ -108,6 +110,26 @@ public class RepeatButton : Button, IDisposable
             StopRepeatTimer();
 
         base.OnPointerReleased(e);
+    }
+
+    /// <inheritdoc />
+    protected override void OnKeyDown(UiKeyEventArgs e)
+    {
+        if (!IsEnabled)
+            return;
+
+        if (e.Key is Key.Space or Key.Enter or Key.KeypadEnter)
+        {
+            OnClick();
+            e.Handled = true;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnKeyUp(UiKeyEventArgs e)
+    {
+        if (e.Key is Key.Space or Key.Enter or Key.KeypadEnter)
+            e.Handled = true;
     }
 
     /// <summary>

@@ -5,6 +5,8 @@ using Shimakaze.Foundation.Media;
 using Shimakaze.Foundation.Rendering;
 using Shimakaze.Foundation.Windowing.Input;
 
+using UiKeyEventArgs = Shimakaze.Foundation.Input.KeyEventArgs;
+
 namespace Shimakaze.Foundation.Controls;
 
 /// <summary>
@@ -61,6 +63,7 @@ public class TabItem : ContentElement
     /// </summary>
     public TabItem()
     {
+        Focusable = true;
         ClipToBounds = true;
         SetValue(CursorProperty, CursorType.Hand, BindingPriority.Template);
 
@@ -254,5 +257,49 @@ public class TabItem : ContentElement
             OwnerTabControl?.NotifyTabItemClicked(this);
 
         e.Handled = true;
+    }
+
+    /// <inheritdoc />
+    protected override void OnRenderOverlay(DrawingContext context)
+        => DrawFocusVisual(context, new(Bounds.Size), new(6, 6, 0, 0));
+
+    /// <inheritdoc />
+    protected override void OnKeyDown(UiKeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!IsEnabled)
+            return;
+
+        switch (e.Key)
+        {
+            case Key.Space:
+            case Key.Enter:
+            case Key.KeypadEnter:
+                OwnerTabControl?.NotifyTabItemClicked(this);
+                e.Handled = true;
+                break;
+
+            case Key.Left:
+            case Key.Up:
+                OwnerTabControl?.MoveFocusFromTabItem(this, -1);
+                e.Handled = true;
+                break;
+
+            case Key.Right:
+            case Key.Down:
+                OwnerTabControl?.MoveFocusFromTabItem(this, 1);
+                e.Handled = true;
+                break;
+
+            case Key.Home:
+                OwnerTabControl?.MoveFocusFromTabItem(this, -1, jumpToEdge: true);
+                e.Handled = true;
+                break;
+
+            case Key.End:
+                OwnerTabControl?.MoveFocusFromTabItem(this, 1, jumpToEdge: true);
+                e.Handled = true;
+                break;
+        }
     }
 }

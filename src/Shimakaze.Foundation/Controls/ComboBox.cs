@@ -9,6 +9,8 @@ using Shimakaze.Foundation.Rendering;
 using Shimakaze.Foundation.Styling;
 using Shimakaze.Foundation.Windowing.Input;
 
+using UiKeyEventArgs = Shimakaze.Foundation.Input.KeyEventArgs;
+
 namespace Shimakaze.Foundation.Controls;
 
 /// <summary>
@@ -242,8 +244,10 @@ public class ComboBox : UIElement
     /// </summary>
     public ComboBox()
     {
+        Focusable = true;
         ClipToBounds = true;
         MinWidth = 140;
+        SetValue(CursorProperty, CursorType.Hand, BindingPriority.Template);
 
         _displayText = new()
         {
@@ -592,7 +596,7 @@ public class ComboBox : UIElement
 
         if (BorderBrush is { } borderBrush && BorderThickness > 0)
         {
-            var effectiveBorder = IsDropDownOpen && FocusedBorderBrush is { } focusedBorder
+            var effectiveBorder = (IsDropDownOpen || IsFocused) && FocusedBorderBrush is { } focusedBorder
                 ? focusedBorder
                 : borderBrush;
             context.DrawRoundedRectangle(rect, CornerRadius, effectiveBorder, BorderThickness);
@@ -656,6 +660,87 @@ public class ComboBox : UIElement
             IsDropDownOpen = !IsDropDownOpen;
 
         e.Handled = true;
+    }
+
+    /// <inheritdoc />
+    protected override void OnRenderOverlay(DrawingContext context)
+        => DrawFocusVisual(context, new(Bounds.Size), CornerRadius);
+
+    /// <inheritdoc />
+    protected override void OnKeyDown(UiKeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!IsEnabled)
+            return;
+
+        switch (e.Key)
+        {
+            case Key.Space:
+            case Key.Enter:
+            case Key.KeypadEnter:
+            case Key.F4:
+                IsDropDownOpen = !IsDropDownOpen;
+                e.Handled = true;
+                break;
+
+            case Key.Escape:
+                if (IsDropDownOpen)
+                {
+                    IsDropDownOpen = false;
+                    e.Handled = true;
+                }
+
+                break;
+
+            case Key.Down:
+                if ((e.Modifiers & KeyModifiers.Alt) is not 0)
+                {
+                    IsDropDownOpen = !IsDropDownOpen;
+                }
+                else if (_items.Count > 0)
+                {
+                    int next = SelectedIndex < 0 ? 0 : Math.Min(_items.Count - 1, SelectedIndex + 1);
+                    SetBindingValue(SelectedIndexProperty, next, BindingPriority.LocalValue);
+                }
+
+                e.Handled = true;
+                break;
+
+            case Key.Right:
+                if (_items.Count > 0)
+                {
+                    int next = SelectedIndex < 0 ? 0 : Math.Min(_items.Count - 1, SelectedIndex + 1);
+                    SetBindingValue(SelectedIndexProperty, next, BindingPriority.LocalValue);
+                }
+
+                e.Handled = true;
+                break;
+
+            case Key.Up:
+            case Key.Left:
+                if (_items.Count > 0)
+                {
+                    int prev = SelectedIndex < 0 ? _items.Count - 1 : Math.Max(0, SelectedIndex - 1);
+                    SetBindingValue(SelectedIndexProperty, prev, BindingPriority.LocalValue);
+                }
+
+                e.Handled = true;
+                break;
+
+            case Key.Home:
+                if (_items.Count > 0)
+                    SetBindingValue(SelectedIndexProperty, 0, BindingPriority.LocalValue);
+
+                e.Handled = true;
+                break;
+
+            case Key.End:
+                if (_items.Count > 0)
+                    SetBindingValue(SelectedIndexProperty, _items.Count - 1, BindingPriority.LocalValue);
+
+                e.Handled = true;
+                break;
+        }
     }
 
     private void AttachItemsSource(IEnumerable? source)
@@ -808,7 +893,16 @@ public class ComboBox : UIElement
         RebuildDropDownItems();
         _popup.IsOpen = true;
         if (!_popup.IsOpen)
+        {
             IsDropDownOpen = false;
+            return;
+        }
+
+        int focusIndex = SelectedIndex >= 0 && SelectedIndex < _dropDownPanel.Children.Count
+            ? SelectedIndex
+            : 0;
+        if (focusIndex < _dropDownPanel.Children.Count)
+            _ = _dropDownPanel.Children[focusIndex].Focus();
     }
 
     private void RebuildDropDownItems()
@@ -821,6 +915,8 @@ public class ComboBox : UIElement
             int itemIndex = i;
             string text = FormatItem(_items[i]);
             ComboBoxItem row = new(
+                this,
+                itemIndex,
                 text,
                 FontSize,
                 Foreground,
@@ -837,6 +933,23 @@ public class ComboBox : UIElement
     {
         SetBindingValue(SelectedIndexProperty, index, BindingPriority.LocalValue);
         IsDropDownOpen = false;
+        _ = Focus();
+    }
+
+    private void MoveDropDownFocus(int currentIndex, int delta)
+    {
+        int count = _dropDownPanel.Children.Count;
+        if (count is 0)
+            return;
+
+        int nextIndex = Math.Clamp(currentIndex + delta, 0, count - 1);
+        _ = _dropDownPanel.Children[nextIndex].Focus();
+    }
+
+    private void CloseDropDownAndFocus()
+    {
+        IsDropDownOpen = false;
+        _ = Focus();
     }
 
     private void OnPopupClosed(object? sender, EventArgs e)
@@ -853,6 +966,8 @@ public class ComboBox : UIElement
         private static readonly Thickness ItemPadding = new(12, 7, 10, 7);
         private static readonly CornerRadius ItemCornerRadius = new(5);
 
+        private readonly ComboBox _owner;
+        private readonly int _index;
         private readonly TextBlock _textBlock;
         private readonly Color _hoverBackground;
         private readonly Color _selectedBackground;
@@ -862,6 +977,8 @@ public class ComboBox : UIElement
         private bool _isPressed;
 
         public ComboBoxItem(
+            ComboBox owner,
+            int index,
             string text,
             double fontSize,
             Color foreground,
@@ -871,7 +988,11 @@ public class ComboBox : UIElement
             bool isSelected,
             Action onSelect)
         {
+            Focusable = true;
             ClipToBounds = true;
+            SetValue(CursorProperty, CursorType.Hand, BindingPriority.Template);
+            _owner = owner;
+            _index = index;
             _hoverBackground = hoverBackground;
             _selectedBackground = selectedBackground;
             _accentBrush = accentBrush;
@@ -961,6 +1082,48 @@ public class ComboBox : UIElement
                 _onSelect();
 
             e.Handled = true;
+        }
+
+        protected override void OnRenderOverlay(DrawingContext context)
+            => DrawFocusVisual(context, new(Bounds.Size), ItemCornerRadius);
+
+        protected override void OnKeyDown(UiKeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            switch (e.Key)
+            {
+                case Key.Space:
+                case Key.Enter:
+                case Key.KeypadEnter:
+                    _onSelect();
+                    e.Handled = true;
+                    break;
+
+                case Key.Escape:
+                    _owner.CloseDropDownAndFocus();
+                    e.Handled = true;
+                    break;
+
+                case Key.Down:
+                    _owner.MoveDropDownFocus(_index, 1);
+                    e.Handled = true;
+                    break;
+
+                case Key.Up:
+                    _owner.MoveDropDownFocus(_index, -1);
+                    e.Handled = true;
+                    break;
+
+                case Key.Home:
+                    _owner.MoveDropDownFocus(0, 0);
+                    e.Handled = true;
+                    break;
+
+                case Key.End:
+                    _owner.MoveDropDownFocus(int.MaxValue, 0);
+                    e.Handled = true;
+                    break;
+            }
         }
     }
 }

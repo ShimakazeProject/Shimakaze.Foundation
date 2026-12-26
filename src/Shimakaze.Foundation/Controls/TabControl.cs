@@ -246,6 +246,35 @@ public class TabControl : UIElement, IDisposable
             ApplySelection(index, item, raiseEvent: true);
     }
 
+    internal void MoveFocusFromTabItem(TabItem current, int delta, bool jumpToEdge = false)
+    {
+        int count = _items.Count;
+        if (count is 0)
+            return;
+
+        int startIndex = _items.IndexOf(current);
+        int targetIndex = jumpToEdge
+            ? (delta < 0 ? 0 : count - 1)
+            : startIndex < 0
+                ? 0
+                : (startIndex + delta + count) % count;
+
+        int step = delta >= 0 ? 1 : -1;
+        for (int visited = 0; visited < count; visited++)
+        {
+            int candidateIndex = (targetIndex + (visited * step) + count) % count;
+            var candidate = _items[candidateIndex];
+            if (candidate.IsVisible
+                && candidate.IsEnabled
+                && candidate.Focusable)
+            {
+                ApplySelection(candidateIndex, candidate, raiseEvent: true);
+                _ = candidate.Focus();
+                return;
+            }
+        }
+    }
+
     internal void NotifyTabItemIsSelectedChanged(TabItem item)
     {
         if (_isSyncingSelection)

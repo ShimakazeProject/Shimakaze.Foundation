@@ -8,6 +8,8 @@ using Shimakaze.Foundation.Rendering;
 using Shimakaze.Foundation.Styling;
 using Shimakaze.Foundation.Windowing.Input;
 
+using UiKeyEventArgs = Shimakaze.Foundation.Input.KeyEventArgs;
+
 namespace Shimakaze.Foundation.Controls;
 
 /// <summary>
@@ -281,7 +283,7 @@ public class MenuBar : UIElement
             OpenForButton(button);
     }
 
-    private void OpenForButton(MenuBarButton button)
+    private void OpenForButton(MenuBarButton button, bool focusFirstItem = false)
     {
         var subItems = ResolveSubItems(button.SourceItem);
         if (subItems is null || subItems.Count is 0)
@@ -300,6 +302,7 @@ public class MenuBar : UIElement
         foreach (var child in subItems)
         {
             child.InvokedCallback = CloseMenu;
+            child.EscapeCallback = CloseMenuAndFocusActiveButton;
             _popupItemsPanel.Children.Add(child);
         }
 
@@ -313,6 +316,7 @@ public class MenuBar : UIElement
             foreach (var child in subItems)
             {
                 child.InvokedCallback = CloseMenu;
+                child.EscapeCallback = CloseMenuAndFocusActiveButton;
                 _popupItemsPanel.Children.Add(child);
             }
         }
@@ -323,6 +327,59 @@ public class MenuBar : UIElement
             DetachPopupItems();
             _activeButton = null;
             button.InvalidateVisual();
+            return;
+        }
+
+        if (focusFirstItem)
+        {
+            foreach (var child in _popupItemsPanel.Children)
+            {
+                if (child is MenuItem menuItem
+                    && !menuItem.IsSeparator
+                    && menuItem.IsVisible
+                    && menuItem.IsEnabled
+                    && menuItem.Focusable)
+                {
+                    _ = menuItem.Focus();
+                    break;
+                }
+            }
+        }
+    }
+
+    private void CloseMenuAndFocusActiveButton()
+    {
+        var button = _activeButton;
+        CloseMenu();
+        _ = button?.Focus();
+    }
+
+    private void MoveButtonFocus(MenuBarButton current, int delta)
+    {
+        int count = _barPanel.Children.Count;
+        if (count <= 1)
+            return;
+
+        int index = _barPanel.Children.IndexOf(current);
+        if (index < 0)
+            return;
+
+        bool wasOpen = _popup.IsOpen;
+        for (int visited = 1; visited <= count; visited++)
+        {
+            int nextIndex = (index + (visited * delta) + count) % count;
+            if (_barPanel.Children[nextIndex] is MenuBarButton candidate
+                && candidate.IsVisible
+                && candidate.IsEnabled
+                && candidate.SourceItem.IsEnabled
+                && candidate.Focusable)
+            {
+                _ = candidate.Focus();
+                if (wasOpen)
+                    OpenForButton(candidate, focusFirstItem: true);
+
+                return;
+            }
         }
     }
 
@@ -339,7 +396,10 @@ public class MenuBar : UIElement
         foreach (var child in _popupItemsPanel.Children)
         {
             if (child is MenuItem menuItem)
+            {
                 menuItem.InvokedCallback = null;
+                menuItem.EscapeCallback = null;
+            }
         }
 
         _popupItemsPanel.Children.Clear();
@@ -399,6 +459,7 @@ public class MenuBar : UIElement
         {
             _owner = owner;
             SourceItem = sourceItem;
+            Focusable = true;
             ClipToBounds = true;
             SetValue(CursorProperty, CursorType.Hand, BindingPriority.Template);
 
@@ -489,6 +550,46 @@ public class MenuBar : UIElement
                 _owner.OnButtonClicked(this);
 
             e.Handled = true;
+        }
+
+        protected override void OnRenderOverlay(DrawingContext context)
+            => DrawFocusVisual(context, new(Bounds.Size), ButtonRadius);
+
+        protected override void OnKeyDown(UiKeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (!SourceItem.IsEnabled)
+                return;
+
+            switch (e.Key)
+            {
+                case Key.Space:
+                case Key.Enter:
+                case Key.KeypadEnter:
+                case Key.Down:
+                    _owner.OpenForButton(this, focusFirstItem: true);
+                    e.Handled = true;
+                    break;
+
+                case Key.Left:
+                    _owner.MoveButtonFocus(this, -1);
+                    e.Handled = true;
+                    break;
+
+                case Key.Right:
+                    _owner.MoveButtonFocus(this, 1);
+                    e.Handled = true;
+                    break;
+
+                case Key.Escape:
+                    if (_owner._popup.IsOpen)
+                    {
+                        _owner.CloseMenu();
+                        e.Handled = true;
+                    }
+
+                    break;
+            }
         }
     }
 }

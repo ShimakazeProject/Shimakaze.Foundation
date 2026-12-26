@@ -155,7 +155,6 @@ public class NumberBox : UIElement, IDisposable
     /// </summary>
     public NumberBox()
     {
-        Focusable = true;
         ClipToBounds = true;
 
         _textBox = new()
@@ -512,6 +511,7 @@ public class NumberBox : UIElement, IDisposable
     {
         RepeatButton button = new()
         {
+            Focusable = false,
             Background = Color.Transparent,
             HoverBackground = Color.FromUInt32(0x33FFFFFF),
             PressedBackground = Color.FromUInt32(0x55FFFFFF),

@@ -5,6 +5,8 @@ using Shimakaze.Foundation.Media;
 using Shimakaze.Foundation.Rendering;
 using Shimakaze.Foundation.Windowing.Input;
 
+using UiKeyEventArgs = Shimakaze.Foundation.Input.KeyEventArgs;
+
 namespace Shimakaze.Foundation.Controls;
 
 /// <summary>
@@ -94,11 +96,14 @@ public class Button : ContentElement
             null,
             PropertyMetadataOptions.AffectsRender);
 
+    private bool _isKeyboardPressed;
+
     /// <summary>
-    /// 初始化 <see cref="Button"/> 类的新实例，默认启用边界裁剪并设置手型指针光标。
+    /// 初始化 <see cref="Button"/> 类的新实例，默认启用边界裁剪、键盘焦点并设置手型指针光标。
     /// </summary>
     public Button()
     {
+        Focusable = true;
         ClipToBounds = true;
         SetValue(CursorProperty, CursorType.Hand, BindingPriority.Template);
     }
@@ -215,8 +220,9 @@ public class Button : ContentElement
 
         if (ReferenceEquals(change.Property, IsEnabledProperty)
             && !IsEnabled
-            && IsPressed)
+            && (IsPressed || _isKeyboardPressed))
         {
+            _isKeyboardPressed = false;
             IsPressed = false;
             ReleasePointerCapture();
         }
@@ -272,6 +278,67 @@ public class Button : ContentElement
                 context.DrawRoundedRectangle(rect, CornerRadius, elevationBrush, BorderThickness);
             else if (BorderBrush is { } borderBrush)
                 context.DrawRoundedRectangle(rect, CornerRadius, borderBrush, BorderThickness);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnRenderOverlay(DrawingContext context)
+        => DrawFocusVisual(context, new(Bounds.Size), CornerRadius);
+
+    /// <inheritdoc />
+    protected override void OnLostFocus()
+    {
+        base.OnLostFocus();
+        if (_isKeyboardPressed)
+        {
+            _isKeyboardPressed = false;
+            IsPressed = false;
+            InvalidateVisual();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnKeyDown(UiKeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!IsEnabled)
+            return;
+
+        if (e.Key is Key.Enter or Key.KeypadEnter)
+        {
+            if (!e.IsRepeat)
+                Click?.Invoke(this, EventArgs.Empty);
+
+            e.Handled = true;
+        }
+        else if (e.Key is Key.Space)
+        {
+            if (!e.IsRepeat)
+            {
+                _isKeyboardPressed = true;
+                IsPressed = true;
+                InvalidateVisual();
+            }
+
+            e.Handled = true;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnKeyUp(UiKeyEventArgs e)
+    {
+        base.OnKeyUp(e);
+        if (e.Key is Key.Space
+            && _isKeyboardPressed)
+        {
+            _isKeyboardPressed = false;
+            IsPressed = false;
+            InvalidateVisual();
+
+            if (IsEnabled)
+                Click?.Invoke(this, EventArgs.Empty);
+
+            e.Handled = true;
         }
     }
 
