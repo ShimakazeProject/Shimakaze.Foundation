@@ -28,7 +28,7 @@ internal static class OverlaysPage
         var contextReadout = CreateCaptionText("右键菜单日志：尚未触发任何菜单项");
         var dialogReadout = CreateCaptionText("对话框结果：等待触发模态对话框");
 
-        Popup popup = new Popup()
+        var popup = new Popup()
         {
             PlacementMode = PlacementMode.Bottom,
             VerticalOffset = 6,

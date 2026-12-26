@@ -113,7 +113,7 @@ internal static class MediaMotionPage
             },
         };
 
-        Border animatedBar = new Border()
+        var animatedBar = new Border()
         {
             Width = 170,
             Height = 42,
@@ -130,7 +130,7 @@ internal static class MediaMotionPage
 
         bool isBarExpanded = false;
 
-        Border transitionCard = new Border()
+        var transitionCard = new Border()
         {
             Height = 84,
             Background = Color.FromUInt32(0xFF0078D4),

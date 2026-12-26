@@ -88,11 +88,11 @@ try
             })),
     ];
 
-    Dictionary<GalleryPage, NavigationViewItem> pageNavMap = navEntries.ToDictionary(
+    var pageNavMap = navEntries.ToDictionary(
         static entry => entry.Page,
         static entry => entry.Item);
 
-    NavigationView navView = new NavigationView()
+    var navView = new NavigationView()
     {
         OpenPaneLength = 228,
         CompactPaneLength = 48,

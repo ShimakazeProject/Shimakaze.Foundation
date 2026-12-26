@@ -26,7 +26,7 @@ internal static class CollectionsPage
         int nextId = viewModel.Tasks.Count + 1;
         var selectionInfo = CreateCaptionText("当前选中：未选择任何项（点击列表项可查看同步状态，支持鼠标滚轮滚动）");
 
-        ListView listView = new ListView()
+        var listView = new ListView()
         {
             ItemsSource = viewModel.Tasks,
             ItemTemplate = new FuncDataTemplate<TodoTask>(static task => new StackPanel()

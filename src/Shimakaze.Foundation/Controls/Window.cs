@@ -816,7 +816,7 @@ public sealed class Window : Visual, IVisualRoot, IDisposable
     private void MoveFocus(bool reverse)
     {
         List<(UIElement Element, int Order)> focusables = [];
-        Visual scopeRoot = (Visual?)OverlayLayer.GetTopmostModalScope() ?? this;
+        var scopeRoot = (Visual?)OverlayLayer.GetTopmostModalScope() ?? this;
         CollectFocusableElements(scopeRoot, focusables);
         if (focusables.Count is 0)
             return;
