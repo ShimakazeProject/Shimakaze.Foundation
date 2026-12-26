@@ -26,7 +26,7 @@ namespace Shimakaze.Foundation.Controls;
 /// <summary>
 /// 表示顶层 UI 窗口，作为视觉树根节点协调批量布局、保留模式录制、独立渲染线程回放与指针输入分发。
 /// </summary>
-public sealed class Window : Visual, IVisualRoot, IDisposable
+public class Window : Visual, IVisualRoot, IDisposable
 {
     private readonly Lock _frameLock = new();
     private readonly ManualResetEventSlim _renderSignal = new(false);
@@ -877,36 +877,49 @@ public sealed class Window : Visual, IVisualRoot, IDisposable
             CollectFocusableElements(child, result);
     }
 
-    /// <inheritdoc />
-    public void Dispose()
+    /// <summary>
+    /// 释放 <see cref="Window"/> 占用的渲染线程、图形表面与原生平台窗口资源。
+    /// </summary>
+    /// <param name="disposing">若为 <see langword="true"/>，则释放托管资源。</param>
+    protected virtual void Dispose(bool disposing)
     {
         if (_disposed)
             return;
 
         _disposed = true;
-        StopRenderThreadAndDisposeSurface();
-
-        if (PlatformWindow is not null)
+        if (disposing)
         {
-            PlatformWindow.SizeChanged -= OnPlatformSizeChanged;
-            PlatformWindow.DpiChanged -= OnPlatformDpiChanged;
-            PlatformWindow.MouseMove -= OnPlatformMouseMove;
-            PlatformWindow.MouseLeave -= OnPlatformMouseLeave;
-            PlatformWindow.MouseDown -= OnPlatformMouseDown;
-            PlatformWindow.MouseUp -= OnPlatformMouseUp;
-            PlatformWindow.MouseWheel -= OnPlatformMouseWheel;
-            PlatformWindow.KeyDown -= OnPlatformKeyDown;
-            PlatformWindow.KeyUp -= OnPlatformKeyUp;
-            PlatformWindow.TextInput -= OnPlatformTextInput;
-            PlatformWindow.ImeCompositionStart -= OnPlatformImeCompositionStart;
-            PlatformWindow.ImeCompositionUpdate -= OnPlatformImeCompositionUpdate;
-            PlatformWindow.ImeCompositionEnd -= OnPlatformImeCompositionEnd;
-            PlatformWindow.Closing -= OnPlatformClosing;
-            PlatformWindow.Closed -= OnPlatformClosed;
-            PlatformWindow.Dispose();
-            PlatformWindow = null;
-        }
+            StopRenderThreadAndDisposeSurface();
 
-        _renderSignal.Dispose();
+            if (PlatformWindow is not null)
+            {
+                PlatformWindow.SizeChanged -= OnPlatformSizeChanged;
+                PlatformWindow.DpiChanged -= OnPlatformDpiChanged;
+                PlatformWindow.MouseMove -= OnPlatformMouseMove;
+                PlatformWindow.MouseLeave -= OnPlatformMouseLeave;
+                PlatformWindow.MouseDown -= OnPlatformMouseDown;
+                PlatformWindow.MouseUp -= OnPlatformMouseUp;
+                PlatformWindow.MouseWheel -= OnPlatformMouseWheel;
+                PlatformWindow.KeyDown -= OnPlatformKeyDown;
+                PlatformWindow.KeyUp -= OnPlatformKeyUp;
+                PlatformWindow.TextInput -= OnPlatformTextInput;
+                PlatformWindow.ImeCompositionStart -= OnPlatformImeCompositionStart;
+                PlatformWindow.ImeCompositionUpdate -= OnPlatformImeCompositionUpdate;
+                PlatformWindow.ImeCompositionEnd -= OnPlatformImeCompositionEnd;
+                PlatformWindow.Closing -= OnPlatformClosing;
+                PlatformWindow.Closed -= OnPlatformClosed;
+                PlatformWindow.Dispose();
+                PlatformWindow = null;
+            }
+
+            _renderSignal.Dispose();
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
     }
 }
