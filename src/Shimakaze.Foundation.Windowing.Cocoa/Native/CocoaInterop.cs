@@ -49,10 +49,7 @@ internal readonly ref struct AutoReleasePool
 {
     private readonly nint _pool;
 
-    public AutoReleasePool()
-    {
-        _pool = ObjC.AutoreleasePoolPush();
-    }
+    public AutoReleasePool() => _pool = ObjC.AutoreleasePoolPush();
 
     public void Dispose()
     {
