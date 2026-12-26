@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shimakaze.Foundation.Audio.Abstractions\Shimakaze.Foundation.Audio.Abstractions.csproj" />
+    <ProjectReference Include="..\Shimakaze.Foundation.Audio.CoreAudio\Shimakaze.Foundation.Audio.CoreAudio.csproj" />
+    <ProjectReference Include="..\Shimakaze.Foundation.Audio.Linux\Shimakaze.Foundation.Audio.Linux.csproj" />
+    <ProjectReference Include="..\Shimakaze.Foundation.Audio.Wasapi\Shimakaze.Foundation.Audio.Wasapi.csproj" />
+  </ItemGroup>
+
+</Project>

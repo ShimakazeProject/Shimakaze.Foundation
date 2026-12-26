@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/example/">
+    <Project Path="example/Shimakaze.Foundation.Audio.Example/Shimakaze.Foundation.Audio.Example.csproj" />
     <Project Path="example/Shimakaze.Foundation.Graphics.Example/Shimakaze.Foundation.Graphics.Example.csproj" />
     <Project Path="example/Shimakaze.Foundation.Windowing.Example/Shimakaze.Foundation.Windowing.Example.csproj" />
   </Folder>
@@ -13,6 +14,13 @@
     <File Path="global.json" />
     <File Path="LICENSE" />
     <File Path="nuget.config" />
+  </Folder>
+  <Folder Name="/Audio/">
+    <Project Path="src/Shimakaze.Foundation.Audio.Abstractions/Shimakaze.Foundation.Audio.Abstractions.csproj" />
+    <Project Path="src/Shimakaze.Foundation.Audio.CoreAudio/Shimakaze.Foundation.Audio.CoreAudio.csproj" />
+    <Project Path="src/Shimakaze.Foundation.Audio.Linux/Shimakaze.Foundation.Audio.Linux.csproj" />
+    <Project Path="src/Shimakaze.Foundation.Audio.Wasapi/Shimakaze.Foundation.Audio.Wasapi.csproj" />
+    <Project Path="src/Shimakaze.Foundation.Audio/Shimakaze.Foundation.Audio.csproj" />
   </Folder>
   <Folder Name="/Graphics/">
     <Project Path="src/Shimakaze.Foundation.Graphics.Abstractions/Shimakaze.Foundation.Graphics.Abstractions.csproj" />

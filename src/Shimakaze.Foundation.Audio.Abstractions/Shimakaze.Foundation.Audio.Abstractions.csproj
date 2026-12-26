@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Shimakaze.Foundation.Audio</RootNamespace>
+  </PropertyGroup>
+
+</Project>
