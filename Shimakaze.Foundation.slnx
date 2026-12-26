@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/example/">
     <Project Path="example/Shimakaze.Foundation.Audio.Example/Shimakaze.Foundation.Audio.Example.csproj" />
+    <Project Path="example/Shimakaze.Foundation.Example/Shimakaze.Foundation.Example.csproj" />
     <Project Path="example/Shimakaze.Foundation.Graphics.Example/Shimakaze.Foundation.Graphics.Example.csproj" />
     <Project Path="example/Shimakaze.Foundation.Windowing.Example/Shimakaze.Foundation.Windowing.Example.csproj" />
   </Folder>
