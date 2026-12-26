@@ -166,18 +166,19 @@ public class Grid : Panel
             bool usesStarCol = HasStar(cols, col, colSpan);
             bool usesStarRow = HasStar(rows, row, rowSpan);
 
-            if ((usesStarCol && finiteWidth) || (usesStarRow && finiteHeight))
+            if ((usesStarCol && finiteWidth)
+                || (usesStarRow && finiteHeight))
             {
                 starChildren.Add((child, row, rowSpan, col, colSpan));
                 continue;
             }
 
-            double cellW = ComputeAvailableSpan(cols, col, colSpan, colSpacing, treatAutoAsInfinity: true);
-            double cellH = ComputeAvailableSpan(rows, row, rowSpan, rowSpacing, treatAutoAsInfinity: true);
+            double cellW = ComputeAvailableSpan(cols, col, colSpan, colSpacing, treatStarAsInfinity: !finiteWidth);
+            double cellH = ComputeAvailableSpan(rows, row, rowSpan, rowSpacing, treatStarAsInfinity: !finiteHeight);
             child.Measure(new(cellW, cellH));
 
-            ExpandAutoTracks(cols, col, colSpan, colSpacing, child.DesiredSize.Width);
-            ExpandAutoTracks(rows, row, rowSpan, rowSpacing, child.DesiredSize.Height);
+            ExpandAutoTracks(cols, col, colSpan, colSpacing, child.DesiredSize.Width, includeStar: !finiteWidth);
+            ExpandAutoTracks(rows, row, rowSpan, rowSpacing, child.DesiredSize.Height, includeStar: !finiteHeight);
         }
 
         // 3. 在有限空间下按权重分配 Star 轨道尺寸
@@ -187,22 +188,26 @@ public class Grid : Panel
         if (finiteHeight)
             ResolveStarTracks(rows, Math.Max(0, availableSize.Height - totalRowSpacing));
 
-        // 4. 测量依赖 Star 轨道的子元素，并反向补齐其可能跨越的 Auto 轨道
+        // 4. 测量依赖 Star 轨道的子元素，并反向补齐其可能跨越的 Auto 轨道（无限空间下的 Star 轨道亦按 Auto 撑开）
         foreach (var (child, row, rowSpan, col, colSpan) in starChildren)
         {
-            double cellW = ComputeAvailableSpan(cols, col, colSpan, colSpacing, treatAutoAsInfinity: false);
-            double cellH = ComputeAvailableSpan(rows, row, rowSpan, rowSpacing, treatAutoAsInfinity: false);
+            double cellW = ComputeAvailableSpan(cols, col, colSpan, colSpacing, treatStarAsInfinity: !finiteWidth);
+            double cellH = ComputeAvailableSpan(rows, row, rowSpan, rowSpacing, treatStarAsInfinity: !finiteHeight);
             child.Measure(new(cellW, cellH));
 
-            ExpandAutoTracks(cols, col, colSpan, colSpacing, child.DesiredSize.Width);
-            ExpandAutoTracks(rows, row, rowSpan, rowSpacing, child.DesiredSize.Height);
+            ExpandAutoTracks(cols, col, colSpan, colSpacing, child.DesiredSize.Width, includeStar: !finiteWidth);
+            ExpandAutoTracks(rows, row, rowSpan, rowSpacing, child.DesiredSize.Height, includeStar: !finiteHeight);
         }
 
-        // 若 Auto 轨道在步骤 4 被撑大，重新收敛一次 Star 轨道
-        if (finiteWidth && starChildren.Count > 0)
+        // 若 Auto 轨道在步骤 4 被撑大，重新收敛一次 Star 轨道；无限空间下则按权重对齐 Star 轨道比例
+        if (!finiteWidth)
+            EqualizeStarTracks(cols);
+        else if (starChildren.Count > 0)
             ResolveStarTracks(cols, Math.Max(0, availableSize.Width - totalColSpacing));
 
-        if (finiteHeight && starChildren.Count > 0)
+        if (!finiteHeight)
+            EqualizeStarTracks(rows);
+        else if (starChildren.Count > 0)
             ResolveStarTracks(rows, Math.Max(0, availableSize.Height - totalRowSpacing));
 
         double desiredWidth = SumSizes(cols) + totalColSpacing;
@@ -334,15 +339,18 @@ public class Grid : Panel
         int start,
         int span,
         double spacing,
-        bool treatAutoAsInfinity)
+        bool treatStarAsInfinity)
     {
         double total = span > 1 ? spacing * (span - 1) : 0;
         for (int i = start; i < start + span; i++)
         {
-            if (treatAutoAsInfinity && !tracks[i].Length.IsAbsolute)
+            if (tracks[i].Length.IsAuto
+                || (treatStarAsInfinity && tracks[i].Length.IsStar))
+            {
                 return double.PositiveInfinity;
+            }
 
-            total += tracks[i].Length.IsAuto ? double.PositiveInfinity : tracks[i].Size;
+            total += tracks[i].Size;
         }
 
         return total;
@@ -353,7 +361,8 @@ public class Grid : Panel
         int start,
         int span,
         double spacing,
-        double desired)
+        double desired,
+        bool includeStar = false)
     {
         double existing = span > 1 ? spacing * (span - 1) : 0;
         int autoCount = 0;
@@ -362,7 +371,8 @@ public class Grid : Panel
         for (int i = start; i < start + span; i++)
         {
             existing += tracks[i].Size;
-            if (tracks[i].Length.IsAuto)
+            if (tracks[i].Length.IsAuto
+                || (includeStar && tracks[i].Length.IsStar))
             {
                 autoCount++;
                 lastAutoIndex = i;
@@ -370,8 +380,11 @@ public class Grid : Panel
         }
 
         double deficit = desired - existing;
-        if (deficit <= 0 || autoCount is 0)
+        if (deficit <= 0
+            || autoCount is 0)
+        {
             return;
+        }
 
         if (autoCount is 1)
         {
@@ -385,13 +398,42 @@ public class Grid : Panel
         double share = deficit / autoCount;
         for (int i = start; i < start + span; i++)
         {
-            if (tracks[i].Length.IsAuto)
+            if (tracks[i].Length.IsAuto
+                || (includeStar && tracks[i].Length.IsStar))
             {
                 tracks[i].Size = Math.Clamp(
                     tracks[i].Size + share,
                     tracks[i].Min,
                     tracks[i].Max);
             }
+        }
+    }
+
+    private static void EqualizeStarTracks(Track[] tracks)
+    {
+        double unit = 0;
+        for (int i = 0; i < tracks.Length; i++)
+        {
+            if (tracks[i].Length.IsStar
+                && tracks[i].Length.Value > 0)
+            {
+                unit = Math.Max(unit, tracks[i].Size / tracks[i].Length.Value);
+            }
+        }
+
+        if (unit <= 0)
+            return;
+
+        for (int i = 0; i < tracks.Length; i++)
+        {
+            if (!tracks[i].Length.IsStar
+                || tracks[i].Length.Value <= 0)
+            {
+                continue;
+            }
+
+            double target = Math.Clamp(unit * tracks[i].Length.Value, tracks[i].Min, tracks[i].Max);
+            tracks[i].Size = Math.Max(tracks[i].Size, target);
         }
     }
 
